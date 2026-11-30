@@ -200,6 +200,39 @@
                 font-size: 11px;
             }
         }
+
+        html.is-embed,
+        html.is-embed body {
+            background: #0a0c13;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        html.is-embed body {
+            padding: 8px;
+            justify-content: flex-start;
+        }
+
+        html.is-embed .arcade-shell {
+            max-width: none;
+            gap: 8px;
+        }
+
+        html.is-embed .toolbar {
+            padding: 8px 10px;
+            border-radius: 8px;
+        }
+
+        html.is-embed .stage-frame {
+            border-radius: 8px;
+            box-shadow: none;
+        }
+
+        html.is-embed .legend {
+            padding: 7px 10px;
+            border-radius: 8px;
+            font-size: 11px;
+        }
     </style>
 </head>
 <body>
@@ -236,6 +269,27 @@
 
     <script type="module">
         import { mountHammerBros } from "./embed.js";
+
+        const params = new URLSearchParams(window.location.search);
+        const isEmbedded = params.get("embed") === "1" || window.self !== window.top;
+        if (isEmbedded) {
+            document.documentElement.classList.add("is-embed");
+            const shell = document.querySelector(".arcade-shell");
+            const notifyParentHeight = () => {
+                if (!shell || window.parent === window) return;
+                const height = Math.ceil(shell.getBoundingClientRect().height + 16);
+                if (height > 0) {
+                    window.parent.postMessage({ type: "hammer-bros-resize", height }, "*");
+                }
+            };
+            if (typeof ResizeObserver === "function" && shell) {
+                const observer = new ResizeObserver(notifyParentHeight);
+                observer.observe(shell);
+            }
+            window.addEventListener("load", notifyParentHeight);
+            window.addEventListener("resize", notifyParentHeight);
+            notifyParentHeight();
+        }
 
         const startBtn = document.getElementById("btn-start");
         const pauseBtn = document.getElementById("btn-pause");
