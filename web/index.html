@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hammer Bros — Co-op Dungeon Wave Survival</title>
+    <link
+        rel="icon"
+        type="image/svg+xml"
+        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23101420'/%3E%3Crect x='4' y='4' width='56' height='56' rx='9' fill='none' stroke='%23ffd638' stroke-width='3'/%3E%3Crect x='28' y='24' width='8' height='28' rx='2' fill='%238c5a2b'/%3E%3Crect x='14' y='12' width='36' height='16' rx='4' fill='%2300ffff' stroke='%23101420' stroke-width='2.5'/%3E%3Crect x='20' y='15' width='12' height='10' rx='2' fill='%23ff661a'/%3E%3C/svg%3E"
+    />
+    <style>
+        :root {
+            --bg: #0a0c13;
+            --panel: #131724;
+            --panel-border: #262e45;
+            --text: #eef2ff;
+            --muted: #98a4c2;
+            --turquoise: #00ffff;
+            --orange: #ff661a;
+            --gold: #ffd638;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            background: radial-gradient(circle at top, #171d2f 0%, var(--bg) 72%);
+            color: var(--text);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            min-height: 100%;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+
+        .arcade-shell {
+            width: 100%;
+            max-width: 1200px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 14px;
+            background: var(--panel);
+            border: 1px solid var(--panel-border);
+            border-radius: 10px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand-title {
+            font-size: 16px;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            color: var(--gold);
+        }
+
+        .brand-tag {
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .controls-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        button {
+            appearance: none;
+            border: 1px solid var(--panel-border);
+            background: #1b2236;
+            color: var(--text);
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 700;
+            padding: 7px 12px;
+            border-radius: 7px;
+            cursor: pointer;
+            transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+        }
+
+        button:hover {
+            border-color: var(--gold);
+            background: #232c45;
+        }
+
+        button:active {
+            transform: translateY(1px);
+        }
+
+        button.primary {
+            border-color: var(--gold);
+            color: #10131e;
+            background: var(--gold);
+        }
+
+        button.primary:hover {
+            background: #ffe169;
+        }
+
+        button.active-toggle {
+            border-color: var(--turquoise);
+            color: var(--turquoise);
+        }
+
+        .stage-frame {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 5 / 3;
+            background: #0d1019;
+            border: 2px solid var(--panel-border);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+        }
+
+        #hammer-bros-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px 16px;
+            padding: 9px 14px;
+            background: rgba(19, 23, 36, 0.82);
+            border: 1px solid var(--panel-border);
+            border-radius: 10px;
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .legend strong.p1 {
+            color: var(--turquoise);
+        }
+
+        .legend strong.p2 {
+            color: var(--orange);
+        }
+
+        .legend strong.global {
+            color: var(--gold);
+        }
+
+        .error-banner {
+            display: none;
+            position: absolute;
+            inset: 0;
+            background: rgba(10, 12, 19, 0.94);
+            color: #ffd5d5;
+            padding: 24px;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .error-banner.visible {
+            display: flex;
+        }
+
+        @media (max-width: 720px) {
+            body {
+                padding: 8px;
+            }
+
+            .brand-tag {
+                display: none;
+            }
+
+            .legend {
+                font-size: 11px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <main class="arcade-shell">
+        <header class="toolbar">
+            <div class="brand">
+                <span class="brand-title">HAMMER BROS</span>
+                <span class="brand-tag">Rust + WebAssembly</span>
+            </div>
+            <div class="controls-bar">
+                <button id="btn-start" class="primary" type="button">Start</button>
+                <button id="btn-pause" type="button">Pause</button>
+                <button id="btn-mode" class="active-toggle" type="button">1P + Bot Bro</button>
+                <button id="btn-sfx" class="active-toggle" type="button">SFX: On</button>
+            </div>
+        </header>
+
+        <section class="stage-frame" aria-label="Hammer Bros game arena">
+            <canvas id="hammer-bros-canvas" width="1200" height="720"></canvas>
+            <div id="error-banner" class="error-banner" role="alert">
+                <strong>Could not load Hammer Bros WebAssembly module.</strong>
+                <span id="error-detail">
+                    Build with <code>./scripts/build-wasm.sh</code> and serve <code>web/</code> over HTTP.
+                </span>
+            </div>
+        </section>
+
+        <footer class="legend">
+            <span><strong class="p1">Bro 1:</strong> WASD + Space / F</span>
+            <span><strong class="p2">Bro 2:</strong> Arrows + Enter / RShift / /</span>
+            <span><strong class="global">Global:</strong> B Bot Bro &bull; P/Esc Pause &bull; R Replay</span>
+        </footer>
+    </main>
+
+    <script type="module">
+        import { mountHammerBros } from "./embed.js";
+
+        const startBtn = document.getElementById("btn-start");
+        const pauseBtn = document.getElementById("btn-pause");
+        const modeBtn = document.getElementById("btn-mode");
+        const sfxBtn = document.getElementById("btn-sfx");
+        const errorBanner = document.getElementById("error-banner");
+        const errorDetail = document.getElementById("error-detail");
+
+        let controller = null;
+
+        function syncButtons(state) {
+            if (!state) return;
+            startBtn.textContent = state.phase === "title" ? "Start" : "Restart";
+            pauseBtn.textContent = state.phase === "paused" ? "Resume" : "Pause";
+            pauseBtn.disabled = state.phase !== "playing" && state.phase !== "paused";
+
+            modeBtn.textContent = state.p2AiEnabled ? "1P + Bot Bro" : "2P Local";
+            modeBtn.classList.toggle("active-toggle", state.p2AiEnabled);
+
+            sfxBtn.textContent = state.soundEnabled ? "SFX: On" : "SFX: Off";
+            sfxBtn.classList.toggle("active-toggle", state.soundEnabled);
+        }
+
+        async function boot() {
+            try {
+                controller = await mountHammerBros({
+                    canvasId: "hammer-bros-canvas",
+                    soundEnabled: true,
+                    captureWindowKeys: true,
+                    onStateChange: syncButtons,
+                });
+
+                startBtn.addEventListener("click", () => {
+                    const current = controller.getState();
+                    if (current && current.phase === "title") {
+                        controller.start();
+                    } else {
+                        controller.restart();
+                    }
+                    startBtn.blur();
+                });
+
+                pauseBtn.addEventListener("click", () => {
+                    controller.togglePause();
+                    pauseBtn.blur();
+                });
+
+                modeBtn.addEventListener("click", () => {
+                    controller.toggleBotBro();
+                    modeBtn.blur();
+                });
+
+                sfxBtn.addEventListener("click", () => {
+                    controller.setSoundEnabled(!controller.isSoundEnabled());
+                    sfxBtn.blur();
+                });
+
+                window.addEventListener("beforeunload", () => {
+                    if (controller) {
+                        controller.destroy();
+                    }
+                });
+            } catch (error) {
+                errorBanner.classList.add("visible");
+                errorDetail.textContent =
+                    error && error.message
+                        ? error.message
+                        : "Build with ./scripts/build-wasm.sh and serve web/ over HTTP.";
+            }
+        }
+
+        boot();
+    </script>
+</body>
+</html>
