@@ -1,21 +1,36 @@
-mod player;
+use std::f32::consts::PI;
 
 use ggez::conf::{WindowMode, WindowSetup};
 use ggez::event::{self, EventHandler, EventsLoop};
-use ggez::graphics::Color;
-use ggez::input::keyboard;
-use ggez::input::keyboard::KeyCode;
-use ggez::{graphics, Context, ContextBuilder, GameResult};
+use ggez::graphics::{
+    self, Align, Color, DrawMode, DrawParam, Mesh, MeshBuilder, Rect, Scale, Text, TextFragment,
+};
+use ggez::input::keyboard::{self, KeyCode};
+use ggez::nalgebra::Point2;
+use ggez::timer;
+use ggez::{Context, ContextBuilder, GameResult};
 
-use crate::player::Player;
+use hammer_bros::game::{
+    GamePhase, GameState, DEFAULT_ARENA_HEIGHT, DEFAULT_ARENA_WIDTH, TOTAL_WAVES,
+};
+use hammer_bros::geometry::{
+    ColorRgba, Vec2, ARENA_FLOOR_DARK, ARENA_FLOOR_LIGHT, ARENA_WALL_BASE, ARENA_WALL_TRIM,
+    CRIMSON, GOLD, ORANGE, REVIVE_GREEN, TURQUOISE, WALL_THICKNESS, WHITE,
+};
+use hammer_bros::hammer::{HAMMER_HEAD_RADIUS, HAMMER_REACH};
+use hammer_bros::input::{InputState, PlayerInput};
+use hammer_bros::monster::{BossChargeState, Monster, MonsterKind};
+use hammer_bros::player::{Player, PLAYER_REVIVE_RADIUS};
 
-const GREY: Color = Color::new(0.50, 0.50, 0.50, 1.00);
-const TURQUOISE: Color = Color::new(0.00, 1.00, 1.00, 1.00);
-const ORANGE: Color = Color::new(1.00, 0.40, 0.10, 1.00);
+const TILE_SIZE: f32 = 48.0;
+
+fn to_ggez_color(color: ColorRgba) -> Color {
+    Color::new(color.r, color.g, color.b, color.a)
+}
 
 fn main() {
-    // 1080p window with some margin.
-    let window_mode: WindowMode = WindowMode::default().dimensions(1800.0, 1000.0);
+    let window_mode: WindowMode =
+        WindowMode::default().dimensions(DEFAULT_ARENA_WIDTH, DEFAULT_ARENA_HEIGHT);
 
     let window_setup: WindowSetup = WindowSetup::default().title("Hammer Bros");
 
@@ -39,69 +54,839 @@ fn main() {
 }
 
 pub struct MyGame {
-    // Your state here...
-    players: Vec<Player>,
+    game: GameState,
+    background_mesh: Mesh,
 }
 
 impl MyGame {
     pub fn new(context: &mut Context) -> GameResult<MyGame> {
-        // Load/create resources such as images here.
-        let player1: Player = Player::new(200.0, 200.0, context, TURQUOISE)?;
-        let player2: Player = Player::new(800.0, 800.0, context, ORANGE)?;
-        let players: Vec<Player> = vec![player1, player2];
+        let game: GameState = GameState::with_default_arena();
+        let background_mesh: Mesh =
+            Self::create_background_mesh(context, game.arena_width, game.arena_height)?;
 
-        Ok(MyGame { players })
+        Ok(MyGame {
+            game,
+            background_mesh,
+        })
     }
-}
 
-impl EventHandler for MyGame {
-    fn update(&mut self, context: &mut Context) -> GameResult<()> {
-        let (arena_width, arena_height): (f32, f32) = graphics::drawable_size(context);
+    fn create_background_mesh(
+        context: &mut Context,
+        arena_width: f32,
+        arena_height: f32,
+    ) -> GameResult<Mesh> {
+        let mut builder: MeshBuilder = MeshBuilder::new();
 
-        // Do not let the players move out of the window.
-        for player in self.players.iter_mut() {
-            player.arena_bounds(arena_width, arena_height);
-        }
+        // Outer dungeon stone wall backdrop.
+        builder.rectangle(
+            DrawMode::fill(),
+            Rect::new(0.0, 0.0, arena_width, arena_height),
+            to_ggez_color(ARENA_WALL_BASE),
+        );
 
-        if self.players[0].has_player_collision(&self.players[1]) {
-            println!("PLAYER COLLISION");
-        }
+        // Checkerboard stone floor tiles inside the arena walls.
+        let inner_w: f32 = arena_width - WALL_THICKNESS * 2.0;
+        let inner_h: f32 = arena_height - WALL_THICKNESS * 2.0;
+        let cols: usize = (inner_w / TILE_SIZE).ceil() as usize;
+        let rows: usize = (inner_h / TILE_SIZE).ceil() as usize;
 
-        // Update player's positional state when corresponding key is pressed.
-        for &input in &[
-            KeyCode::W,
-            KeyCode::S,
-            KeyCode::A,
-            KeyCode::D,
-            KeyCode::Up,
-            KeyCode::Down,
-            KeyCode::Left,
-            KeyCode::Right,
-        ] {
-            if keyboard::is_key_pressed(context, input) {
-                match input {
-                    KeyCode::W => self.players[0].up(),
-                    KeyCode::S => self.players[0].down(),
-                    KeyCode::A => self.players[0].left(),
-                    KeyCode::D => self.players[0].right(),
-                    KeyCode::Up => self.players[1].up(),
-                    KeyCode::Down => self.players[1].down(),
-                    KeyCode::Left => self.players[1].left(),
-                    KeyCode::Right => self.players[1].right(),
-                    _ => println!("Invalid key"),
-                }
+        for row in 0..rows {
+            for col in 0..cols {
+                let x: f32 = WALL_THICKNESS + col as f32 * TILE_SIZE;
+                let y: f32 = WALL_THICKNESS + row as f32 * TILE_SIZE;
+                let w: f32 = TILE_SIZE.min(arena_width - WALL_THICKNESS - x);
+                let h: f32 = TILE_SIZE.min(arena_height - WALL_THICKNESS - y);
+                let tile_color: Color = if (row + col) % 2 == 0 {
+                    to_ggez_color(ARENA_FLOOR_DARK)
+                } else {
+                    to_ggez_color(ARENA_FLOOR_LIGHT)
+                };
+                builder.rectangle(DrawMode::fill(), Rect::new(x, y, w, h), tile_color);
             }
+        }
+
+        // Inner wall stone trim border.
+        builder.rectangle(
+            DrawMode::stroke(4.0),
+            Rect::new(WALL_THICKNESS, WALL_THICKNESS, inner_w, inner_h),
+            to_ggez_color(ARENA_WALL_TRIM),
+        );
+
+        // Corner brazier pedestals.
+        let brazier_offset: f32 = WALL_THICKNESS + 24.0;
+        let braziers: [(f32, f32); 4] = [
+            (brazier_offset, brazier_offset),
+            (arena_width - brazier_offset, brazier_offset),
+            (brazier_offset, arena_height - brazier_offset),
+            (arena_width - brazier_offset, arena_height - brazier_offset),
+        ];
+        for &(bx, by) in &braziers {
+            builder.circle(
+                DrawMode::fill(),
+                Point2::new(bx, by),
+                13.0,
+                0.5,
+                Color::new(0.22, 0.20, 0.24, 1.0),
+            );
+            builder.circle(
+                DrawMode::stroke(2.0),
+                Point2::new(bx, by),
+                13.0,
+                0.5,
+                Color::new(0.45, 0.36, 0.24, 1.0),
+            );
+        }
+
+        builder.build(context)
+    }
+
+    fn read_input(context: &Context) -> InputState {
+        let player1: PlayerInput = PlayerInput {
+            up: keyboard::is_key_pressed(context, KeyCode::W),
+            down: keyboard::is_key_pressed(context, KeyCode::S),
+            left: keyboard::is_key_pressed(context, KeyCode::A),
+            right: keyboard::is_key_pressed(context, KeyCode::D),
+            swing: keyboard::is_key_pressed(context, KeyCode::Space)
+                || keyboard::is_key_pressed(context, KeyCode::F),
+        };
+
+        let player2: PlayerInput = PlayerInput {
+            up: keyboard::is_key_pressed(context, KeyCode::Up),
+            down: keyboard::is_key_pressed(context, KeyCode::Down),
+            left: keyboard::is_key_pressed(context, KeyCode::Left),
+            right: keyboard::is_key_pressed(context, KeyCode::Right),
+            swing: keyboard::is_key_pressed(context, KeyCode::Return)
+                || keyboard::is_key_pressed(context, KeyCode::RShift)
+                || keyboard::is_key_pressed(context, KeyCode::Slash),
+        };
+
+        InputState {
+            player1,
+            player2,
+            start: keyboard::is_key_pressed(context, KeyCode::Space)
+                || keyboard::is_key_pressed(context, KeyCode::Return),
+            restart: keyboard::is_key_pressed(context, KeyCode::R),
+            toggle_ai: keyboard::is_key_pressed(context, KeyCode::B),
+            pause: keyboard::is_key_pressed(context, KeyCode::P)
+                || keyboard::is_key_pressed(context, KeyCode::Escape),
+        }
+    }
+
+    fn draw_torches(&self, context: &mut Context, offset: Vec2) -> GameResult<()> {
+        let brazier_offset: f32 = WALL_THICKNESS + 24.0;
+        let braziers: [(f32, f32); 4] = [
+            (brazier_offset, brazier_offset),
+            (self.game.arena_width - brazier_offset, brazier_offset),
+            (brazier_offset, self.game.arena_height - brazier_offset),
+            (
+                self.game.arena_width - brazier_offset,
+                self.game.arena_height - brazier_offset,
+            ),
+        ];
+
+        let mut builder: MeshBuilder = MeshBuilder::new();
+        for (index, &(bx, by)) in braziers.iter().enumerate() {
+            let phase: f32 = self.game.elapsed_time * 9.0 + index as f32 * 1.7;
+            let flicker: f32 = phase.sin() * 2.0 + (phase * 1.9).cos() * 1.2;
+            let cx: f32 = bx + offset.x;
+            let cy: f32 = by + offset.y;
+
+            builder.circle(
+                DrawMode::fill(),
+                Point2::new(cx, cy),
+                32.0 + flicker * 2.0,
+                1.0,
+                Color::new(1.0, 0.55, 0.12, 0.12),
+            );
+            builder.circle(
+                DrawMode::fill(),
+                Point2::new(cx, cy),
+                7.5 + flicker * 0.4,
+                0.5,
+                Color::new(1.0, 0.52, 0.10, 0.92),
+            );
+            builder.circle(
+                DrawMode::fill(),
+                Point2::new(cx, cy),
+                4.0 + flicker * 0.2,
+                0.5,
+                Color::new(1.0, 0.92, 0.48, 0.98),
+            );
+        }
+
+        let mesh: Mesh = builder.build(context)?;
+        graphics::draw(context, &mesh, DrawParam::default())?;
+        Ok(())
+    }
+
+    fn draw_player(&self, context: &mut Context, player: &Player, offset: Vec2) -> GameResult<()> {
+        let mut builder: MeshBuilder = MeshBuilder::new();
+        let loc: Vec2 = player.get_location() + offset;
+        let (w, h): (f32, f32) = player.get_dimensions();
+        let center: Vec2 = player.center() + offset;
+
+        // Buddy revive aura around downed bro.
+        if player.is_downed() {
+            builder.circle(
+                DrawMode::stroke(2.5),
+                Point2::new(center.x, center.y),
+                PLAYER_REVIVE_RADIUS,
+                1.0,
+                to_ggez_color(REVIVE_GREEN.with_alpha(0.55)),
+            );
+
+            let ratio: f32 = player.revive_ratio();
+            if ratio > 0.0 {
+                let bar_w: f32 = 54.0;
+                let bar_x: f32 = center.x - bar_w * 0.5;
+                let bar_y: f32 = loc.y - 14.0;
+                builder.rectangle(
+                    DrawMode::fill(),
+                    Rect::new(bar_x, bar_y, bar_w, 7.0),
+                    Color::new(0.08, 0.08, 0.12, 0.85),
+                );
+                builder.rectangle(
+                    DrawMode::fill(),
+                    Rect::new(bar_x + 1.0, bar_y + 1.0, (bar_w - 2.0) * ratio, 5.0),
+                    to_ggez_color(REVIVE_GREEN),
+                );
+            }
+        }
+
+        // Ground shadow.
+        builder.circle(
+            DrawMode::fill(),
+            Point2::new(center.x, loc.y + h + 2.0),
+            w * 0.45,
+            0.5,
+            Color::new(0.0, 0.0, 0.0, 0.35),
+        );
+
+        let blink_alpha: f32 = if player.is_downed() {
+            0.48
+        } else if player.is_invulnerable() && ((self.game.elapsed_time * 16.0) as i32 % 2 == 0) {
+            0.55
+        } else {
+            1.0
+        };
+
+        let body_color: Color = if player.hit_flash_timer > 0.0 {
+            to_ggez_color(WHITE)
+        } else {
+            to_ggez_color(player.color.with_alpha(blink_alpha))
+        };
+
+        // Tunic body & metallic helmet cap.
+        builder.rectangle(DrawMode::fill(), Rect::new(loc.x, loc.y, w, h), body_color);
+        builder.rectangle(
+            DrawMode::stroke(2.0),
+            Rect::new(loc.x, loc.y, w, h),
+            Color::new(0.08, 0.09, 0.12, blink_alpha),
+        );
+        builder.rectangle(
+            DrawMode::fill(),
+            Rect::new(loc.x + 3.0, loc.y + 2.0, w - 6.0, 9.0),
+            Color::new(0.75, 0.80, 0.88, blink_alpha),
+        );
+
+        // Directional eyes.
+        let face: Vec2 = player.facing.normalized();
+        let perp: Vec2 = Vec2::new(-face.y, face.x);
+        let eye_base: Vec2 = center + face * 6.0;
+        let left_eye: Vec2 = eye_base + perp * 5.0;
+        let right_eye: Vec2 = eye_base - perp * 5.0;
+        let eye_color: Color = if player.is_downed() {
+            to_ggez_color(CRIMSON)
+        } else {
+            Color::new(0.06, 0.06, 0.09, 1.0)
+        };
+        builder.circle(
+            DrawMode::fill(),
+            Point2::new(left_eye.x, left_eye.y),
+            2.6,
+            0.3,
+            eye_color,
+        );
+        builder.circle(
+            DrawMode::fill(),
+            Point2::new(right_eye.x, right_eye.y),
+            2.6,
+            0.3,
+            eye_color,
+        );
+
+        // Active hammer swing arc, shaft, and heavy hammer head.
+        if player.is_alive() && player.hammer.is_swinging() {
+            let start_ang: f32 = player.hammer.start_angle();
+            let curr_ang: f32 = player.hammer.current_angle();
+            let steps: usize = 10;
+            let mut arc_points: Vec<Point2<f32>> = Vec::with_capacity(steps + 1);
+            for idx in 0..=steps {
+                let t: f32 = idx as f32 / steps as f32;
+                let ang: f32 = start_ang + (curr_ang - start_ang) * t;
+                let pt: Vec2 = center + Vec2::from_angle(ang) * HAMMER_REACH;
+                arc_points.push(Point2::new(pt.x, pt.y));
+            }
+            if arc_points.len() >= 2 {
+                builder.line(
+                    &arc_points,
+                    12.0,
+                    to_ggez_color(player.color.with_alpha(0.32)),
+                )?;
+            }
+
+            let head_pos: Vec2 = player.hammer.head_position(center);
+            builder.line(
+                &[
+                    Point2::new(center.x, center.y),
+                    Point2::new(head_pos.x, head_pos.y),
+                ],
+                6.0,
+                Color::new(0.55, 0.36, 0.18, 1.0),
+            )?;
+            builder.circle(
+                DrawMode::fill(),
+                Point2::new(head_pos.x, head_pos.y),
+                HAMMER_HEAD_RADIUS,
+                0.5,
+                Color::new(0.76, 0.80, 0.86, 1.0),
+            );
+            builder.circle(
+                DrawMode::stroke(2.5),
+                Point2::new(head_pos.x, head_pos.y),
+                HAMMER_HEAD_RADIUS,
+                0.5,
+                to_ggez_color(player.color),
+            );
+        } else if player.is_alive() {
+            // Resting hammer held at side.
+            let rest_angle: f32 = player.facing.angle() + 0.55;
+            let rest_pos: Vec2 = center + Vec2::from_angle(rest_angle) * 26.0;
+            builder.line(
+                &[
+                    Point2::new(center.x, center.y),
+                    Point2::new(rest_pos.x, rest_pos.y),
+                ],
+                4.0,
+                Color::new(0.55, 0.36, 0.18, 1.0),
+            )?;
+            builder.circle(
+                DrawMode::fill(),
+                Point2::new(rest_pos.x, rest_pos.y),
+                8.0,
+                0.5,
+                Color::new(0.72, 0.76, 0.82, 1.0),
+            );
+        }
+
+        let mesh: Mesh = builder.build(context)?;
+        graphics::draw(context, &mesh, DrawParam::default())?;
+        Ok(())
+    }
+
+    fn draw_monster(
+        &self,
+        context: &mut Context,
+        monster: &Monster,
+        offset: Vec2,
+    ) -> GameResult<()> {
+        let mut builder: MeshBuilder = MeshBuilder::new();
+        let loc: Vec2 = monster.get_location() + offset;
+        let center: Vec2 = monster.center() + offset;
+        let radius: f32 = monster.radius();
+
+        // Boss charge telegraph line and glow.
+        if let BossChargeState::Windup { target_dir, .. } = monster.charge_state {
+            let line_end: Vec2 = center + target_dir * 260.0;
+            builder.line(
+                &[
+                    Point2::new(center.x, center.y),
+                    Point2::new(line_end.x, line_end.y),
+                ],
+                5.0,
+                to_ggez_color(GOLD.with_alpha(0.65)),
+            )?;
+            builder.circle(
+                DrawMode::stroke(3.5),
+                Point2::new(center.x, center.y),
+                radius + 10.0,
+                0.8,
+                to_ggez_color(GOLD),
+            );
+        }
+
+        let base_color: Color = if monster.hit_flash_timer > 0.0 {
+            to_ggez_color(WHITE)
+        } else {
+            to_ggez_color(monster.kind.color())
+        };
+
+        // Shadow.
+        builder.circle(
+            DrawMode::fill(),
+            Point2::new(center.x, loc.y + monster.height + 2.0),
+            radius * 0.85,
+            0.6,
+            Color::new(0.0, 0.0, 0.0, 0.35),
+        );
+
+        match monster.kind {
+            MonsterKind::Slime => {
+                builder.circle(
+                    DrawMode::fill(),
+                    Point2::new(center.x, center.y),
+                    radius,
+                    0.5,
+                    base_color,
+                );
+                builder.circle(
+                    DrawMode::stroke(2.0),
+                    Point2::new(center.x, center.y),
+                    radius,
+                    0.5,
+                    Color::new(0.08, 0.22, 0.12, 1.0),
+                );
+            }
+            MonsterKind::Goblin => {
+                let top: Point2<f32> = Point2::new(center.x, loc.y);
+                let right: Point2<f32> = Point2::new(loc.x + monster.width, center.y + 4.0);
+                let bottom: Point2<f32> = Point2::new(center.x, loc.y + monster.height);
+                let left: Point2<f32> = Point2::new(loc.x, center.y + 4.0);
+                builder.polygon(DrawMode::fill(), &[top, right, bottom, left], base_color)?;
+                builder.polygon(
+                    DrawMode::stroke(2.0),
+                    &[top, right, bottom, left],
+                    Color::new(0.20, 0.05, 0.10, 1.0),
+                )?;
+            }
+            MonsterKind::Brute => {
+                builder.rectangle(
+                    DrawMode::fill(),
+                    Rect::new(loc.x, loc.y, monster.width, monster.height),
+                    base_color,
+                );
+                builder.rectangle(
+                    DrawMode::stroke(3.0),
+                    Rect::new(loc.x, loc.y, monster.width, monster.height),
+                    Color::new(0.16, 0.08, 0.28, 1.0),
+                );
+            }
+            MonsterKind::Boss => {
+                builder.rectangle(
+                    DrawMode::fill(),
+                    Rect::new(loc.x, loc.y, monster.width, monster.height),
+                    base_color,
+                );
+                builder.rectangle(
+                    DrawMode::stroke(4.0),
+                    Rect::new(loc.x, loc.y, monster.width, monster.height),
+                    to_ggez_color(GOLD),
+                );
+                // Dread Ogre horns.
+                let left_horn: [Point2<f32>; 3] = [
+                    Point2::new(loc.x + 8.0, loc.y + 6.0),
+                    Point2::new(loc.x - 10.0, loc.y - 16.0),
+                    Point2::new(loc.x + 22.0, loc.y + 2.0),
+                ];
+                let right_horn: [Point2<f32>; 3] = [
+                    Point2::new(loc.x + monster.width - 8.0, loc.y + 6.0),
+                    Point2::new(loc.x + monster.width + 10.0, loc.y - 16.0),
+                    Point2::new(loc.x + monster.width - 22.0, loc.y + 2.0),
+                ];
+                builder.polygon(DrawMode::fill(), &left_horn, to_ggez_color(GOLD))?;
+                builder.polygon(DrawMode::fill(), &right_horn, to_ggez_color(GOLD))?;
+            }
+        }
+
+        // Monster eyes.
+        let face: Vec2 = monster.facing.normalized();
+        let perp: Vec2 = Vec2::new(-face.y, face.x);
+        let eye_offset: f32 = radius * 0.28;
+        let eye_spread: f32 = radius * 0.30;
+        let eye_radius: f32 = (radius * 0.14).max(2.4);
+        let eye_left: Vec2 = center + face * eye_offset + perp * eye_spread;
+        let eye_right: Vec2 = center + face * eye_offset - perp * eye_spread;
+        let eye_color: Color = if monster.kind == MonsterKind::Boss {
+            to_ggez_color(GOLD)
+        } else {
+            Color::new(0.08, 0.06, 0.08, 1.0)
+        };
+        builder.circle(
+            DrawMode::fill(),
+            Point2::new(eye_left.x, eye_left.y),
+            eye_radius,
+            0.3,
+            eye_color,
+        );
+        builder.circle(
+            DrawMode::fill(),
+            Point2::new(eye_right.x, eye_right.y),
+            eye_radius,
+            0.3,
+            eye_color,
+        );
+
+        // Overhead health bar for damaged multi-HP non-boss monsters.
+        if monster.kind != MonsterKind::Boss
+            && monster.max_health > 1
+            && monster.health < monster.max_health
+        {
+            let bar_w: f32 = monster.width.max(32.0);
+            let bar_x: f32 = center.x - bar_w * 0.5;
+            let bar_y: f32 = loc.y - 10.0;
+            let ratio: f32 = monster.health_ratio();
+            builder.rectangle(
+                DrawMode::fill(),
+                Rect::new(bar_x, bar_y, bar_w, 5.0),
+                Color::new(0.08, 0.08, 0.10, 0.85),
+            );
+            builder.rectangle(
+                DrawMode::fill(),
+                Rect::new(bar_x, bar_y, bar_w * ratio, 5.0),
+                to_ggez_color(CRIMSON),
+            );
+        }
+
+        let mesh: Mesh = builder.build(context)?;
+        graphics::draw(context, &mesh, DrawParam::default())?;
+        Ok(())
+    }
+
+    fn draw_particles_and_text(&self, context: &mut Context, offset: Vec2) -> GameResult<()> {
+        if !self.game.particles.is_empty() {
+            let mut builder: MeshBuilder = MeshBuilder::new();
+            for particle in self.game.particles.iter() {
+                let pos: Vec2 = particle.position + offset;
+                let alpha: f32 = particle.alpha();
+                builder.circle(
+                    DrawMode::fill(),
+                    Point2::new(pos.x, pos.y),
+                    particle.radius * (0.5 + 0.5 * alpha),
+                    0.5,
+                    to_ggez_color(particle.color.with_alpha(alpha)),
+                );
+            }
+            let mesh: Mesh = builder.build(context)?;
+            graphics::draw(context, &mesh, DrawParam::default())?;
+        }
+
+        for floating in self.game.floating_texts.iter() {
+            let pos: Vec2 = floating.position + offset;
+            let color: Color = to_ggez_color(floating.color.with_alpha(floating.alpha()));
+            let text: Text = Text::new(
+                TextFragment::new(floating.text.as_str())
+                    .color(color)
+                    .scale(Scale::uniform(18.0 * floating.scale)),
+            );
+            graphics::draw(
+                context,
+                &text,
+                DrawParam::default().dest(Point2::new(pos.x - 24.0, pos.y - 10.0)),
+            )?;
         }
 
         Ok(())
     }
 
-    fn draw(&mut self, context: &mut Context) -> GameResult<()> {
-        graphics::clear(context, GREY);
+    fn draw_hud(&self, context: &mut Context) -> GameResult<()> {
+        let mut builder: MeshBuilder = MeshBuilder::new();
+        builder.rectangle(
+            DrawMode::fill(),
+            Rect::new(0.0, 0.0, self.game.arena_width, 54.0),
+            Color::new(0.06, 0.07, 0.10, 0.86),
+        );
 
-        for player in self.players.iter() {
-            player.draw(context)?;
+        // Bro 1 & Bro 2 HP pips.
+        for (idx, player) in self.game.players.iter().enumerate() {
+            let base_x: f32 = if idx == 0 {
+                20.0
+            } else {
+                self.game.arena_width - 210.0
+            };
+            for hp in 0..player.max_health {
+                let pip_x: f32 = base_x + hp as f32 * 20.0;
+                let filled: bool = hp < player.health;
+                let pip_color: Color = if filled {
+                    to_ggez_color(player.color)
+                } else {
+                    Color::new(0.24, 0.25, 0.30, 0.9)
+                };
+                builder.rectangle(
+                    DrawMode::fill(),
+                    Rect::new(pip_x, 30.0, 14.0, 12.0),
+                    pip_color,
+                );
+            }
         }
+
+        // Boss health bar at bottom of arena when Dread Ogre is active.
+        if let Some(boss) = self.game.boss() {
+            let bar_w: f32 = 480.0;
+            let bar_x: f32 = (self.game.arena_width - bar_w) * 0.5;
+            let bar_y: f32 = self.game.arena_height - 38.0;
+            builder.rectangle(
+                DrawMode::fill(),
+                Rect::new(bar_x - 3.0, bar_y - 3.0, bar_w + 6.0, 22.0),
+                Color::new(0.07, 0.07, 0.10, 0.92),
+            );
+            builder.rectangle(
+                DrawMode::fill(),
+                Rect::new(bar_x, bar_y, bar_w * boss.health_ratio(), 16.0),
+                to_ggez_color(CRIMSON),
+            );
+        }
+
+        let mesh: Mesh = builder.build(context)?;
+        graphics::draw(context, &mesh, DrawParam::default())?;
+
+        // Left: Bro 1 label + score.
+        let p1: &Player = &self.game.players[0];
+        let p1_label: String = if p1.combo_multiplier() > 1 {
+            format!("BRO 1  {}  x{}", p1.score, p1.combo_multiplier())
+        } else {
+            format!("BRO 1  {}", p1.score)
+        };
+        let p1_text: Text = Text::new(
+            TextFragment::new(p1_label)
+                .color(to_ggez_color(TURQUOISE))
+                .scale(Scale::uniform(18.0)),
+        );
+        graphics::draw(
+            context,
+            &p1_text,
+            DrawParam::default().dest(Point2::new(20.0, 8.0)),
+        )?;
+
+        // Center: Wave + Team Score.
+        let center_label: String = format!(
+            "WAVE {}/{}  |  TEAM {}  |  FOES {}",
+            self.game.wave,
+            TOTAL_WAVES,
+            self.game.team_score(),
+            self.game.monsters_remaining()
+        );
+        let mut center_text: Text = Text::new(
+            TextFragment::new(center_label)
+                .color(to_ggez_color(GOLD))
+                .scale(Scale::uniform(20.0)),
+        );
+        center_text.set_bounds(
+            Point2::new(self.game.arena_width, f32::INFINITY),
+            Align::Center,
+        );
+        graphics::draw(
+            context,
+            &center_text,
+            DrawParam::default().dest(Point2::new(0.0, 15.0)),
+        )?;
+
+        // Right: Bro 2 label + mode badge + score.
+        let p2: &Player = &self.game.players[1];
+        let p2_mode: &str = if self.game.p2_ai_enabled { "BOT" } else { "2P" };
+        let p2_label: String = format!("BRO 2 [{}]  {}", p2_mode, p2.score);
+        let p2_text: Text = Text::new(
+            TextFragment::new(p2_label)
+                .color(to_ggez_color(ORANGE))
+                .scale(Scale::uniform(18.0)),
+        );
+        graphics::draw(
+            context,
+            &p2_text,
+            DrawParam::default().dest(Point2::new(self.game.arena_width - 210.0, 8.0)),
+        )?;
+
+        if let Some(boss) = self.game.boss() {
+            let mut boss_label: Text = Text::new(
+                TextFragment::new(format!("DREAD OGRE  {}/{}", boss.health, boss.max_health))
+                    .color(to_ggez_color(GOLD))
+                    .scale(Scale::uniform(16.0)),
+            );
+            boss_label.set_bounds(
+                Point2::new(self.game.arena_width, f32::INFINITY),
+                Align::Center,
+            );
+            graphics::draw(
+                context,
+                &boss_label,
+                DrawParam::default().dest(Point2::new(0.0, self.game.arena_height - 58.0)),
+            )?;
+        }
+
+        Ok(())
+    }
+
+    fn draw_overlay(&self, context: &mut Context) -> GameResult<()> {
+        let (title, subtitle, hint, accent): (String, String, String, ColorRgba) = match self
+            .game
+            .phase
+        {
+            GamePhase::Playing => return Ok(()),
+            GamePhase::Title => {
+                let mode: &str = if self.game.p2_ai_enabled {
+                    "1P + Bot Bro (press B for 2P Local)"
+                } else {
+                    "2P Local Co-op (press B for Bot Bro)"
+                };
+                (
+                        String::from("HAMMER BROS"),
+                        format!("2-Player Dungeon Wave Survival  |  {}", mode),
+                        String::from(
+                            "P1: WASD + Space/F   |   P2: Arrows + Enter   |   Press SPACE or ENTER to Start",
+                        ),
+                        GOLD,
+                    )
+            }
+            GamePhase::WaveBanner => (
+                format!("WAVE {} OF {}", self.game.wave, TOTAL_WAVES),
+                self.game.wave_title().to_string(),
+                String::from("Grab your hammers!"),
+                GOLD,
+            ),
+            GamePhase::Paused => (
+                String::from("PAUSED"),
+                String::from("Catch your breath, bros."),
+                String::from(
+                    "Press P / ESC to Resume   |   R to Restart   |   B to Toggle Bot Bro",
+                ),
+                TURQUOISE,
+            ),
+            GamePhase::Victory => (
+                String::from("VICTORY!"),
+                format!(
+                    "Dread Ogre Defeated!   Team Score: {}   (Bro 1: {}  |  Bro 2: {})",
+                    self.game.team_score(),
+                    self.game.players[0].score,
+                    self.game.players[1].score
+                ),
+                String::from("Press R to Play Again"),
+                GOLD,
+            ),
+            GamePhase::GameOver => (
+                String::from("GAME OVER"),
+                format!(
+                    "Fell on Wave {}   |   Team Score: {}   (Bro 1: {}  |  Bro 2: {})",
+                    self.game.wave,
+                    self.game.team_score(),
+                    self.game.players[0].score,
+                    self.game.players[1].score
+                ),
+                String::from("Press R to Retry"),
+                CRIMSON,
+            ),
+        };
+
+        let dim_alpha: f32 = if self.game.phase == GamePhase::WaveBanner {
+            0.35
+        } else {
+            0.68
+        };
+        let panel_h: f32 = if self.game.phase == GamePhase::WaveBanner {
+            150.0
+        } else {
+            240.0
+        };
+        let panel_y: f32 = (self.game.arena_height - panel_h) * 0.5;
+
+        let mut builder: MeshBuilder = MeshBuilder::new();
+        builder.rectangle(
+            DrawMode::fill(),
+            Rect::new(0.0, 0.0, self.game.arena_width, self.game.arena_height),
+            Color::new(0.03, 0.04, 0.06, dim_alpha),
+        );
+        builder.rectangle(
+            DrawMode::fill(),
+            Rect::new(160.0, panel_y, self.game.arena_width - 320.0, panel_h),
+            Color::new(0.09, 0.10, 0.14, 0.94),
+        );
+        builder.rectangle(
+            DrawMode::stroke(3.0),
+            Rect::new(160.0, panel_y, self.game.arena_width - 320.0, panel_h),
+            to_ggez_color(accent),
+        );
+        let mesh: Mesh = builder.build(context)?;
+        graphics::draw(context, &mesh, DrawParam::default())?;
+
+        let mut title_text: Text = Text::new(
+            TextFragment::new(title)
+                .color(to_ggez_color(accent))
+                .scale(Scale::uniform(52.0)),
+        );
+        title_text.set_bounds(
+            Point2::new(self.game.arena_width, f32::INFINITY),
+            Align::Center,
+        );
+        graphics::draw(
+            context,
+            &title_text,
+            DrawParam::default().dest(Point2::new(0.0, panel_y + 24.0)),
+        )?;
+
+        let mut subtitle_text: Text = Text::new(
+            TextFragment::new(subtitle)
+                .color(to_ggez_color(WHITE))
+                .scale(Scale::uniform(22.0)),
+        );
+        subtitle_text.set_bounds(
+            Point2::new(self.game.arena_width, f32::INFINITY),
+            Align::Center,
+        );
+        graphics::draw(
+            context,
+            &subtitle_text,
+            DrawParam::default().dest(Point2::new(0.0, panel_y + 92.0)),
+        )?;
+
+        let pulse: f32 = 0.72 + 0.28 * (self.game.elapsed_time * PI * 1.4).sin().abs();
+        let mut hint_text: Text = Text::new(
+            TextFragment::new(hint)
+                .color(to_ggez_color(WHITE.with_alpha(pulse)))
+                .scale(Scale::uniform(18.0)),
+        );
+        hint_text.set_bounds(
+            Point2::new(self.game.arena_width, f32::INFINITY),
+            Align::Center,
+        );
+        graphics::draw(
+            context,
+            &hint_text,
+            DrawParam::default().dest(Point2::new(0.0, panel_y + panel_h - 52.0)),
+        )?;
+
+        Ok(())
+    }
+}
+
+impl EventHandler for MyGame {
+    fn update(&mut self, context: &mut Context) -> GameResult<()> {
+        let dt: f32 = timer::delta(context).as_secs_f32();
+        let input: InputState = Self::read_input(context);
+        self.game.update(dt, input);
+        let _ = self.game.drain_sound_events();
+        Ok(())
+    }
+
+    fn draw(&mut self, context: &mut Context) -> GameResult<()> {
+        graphics::clear(context, to_ggez_color(ARENA_WALL_BASE));
+
+        let offset: Vec2 = self.game.shake_offset;
+        graphics::draw(
+            context,
+            &self.background_mesh,
+            DrawParam::default().dest(Point2::new(offset.x, offset.y)),
+        )?;
+        self.draw_torches(context, offset)?;
+
+        for monster in self.game.monsters.iter() {
+            self.draw_monster(context, monster, offset)?;
+        }
+
+        for player in self.game.players.iter() {
+            self.draw_player(context, player, offset)?;
+        }
+
+        self.draw_particles_and_text(context, offset)?;
+        self.draw_hud(context)?;
+        self.draw_overlay(context)?;
 
         graphics::present(context)?;
         Ok(())
