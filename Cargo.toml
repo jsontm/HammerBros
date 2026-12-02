@@ -21,7 +21,7 @@ desktop = ["ggez"]
 wasm = ["wasm-bindgen", "js-sys", "web-sys"]
 
 [dependencies]
-ggez = { version = "0.5.1", optional = true }
+ggez = { version = "0.10.0", optional = true }
 js-sys = { version = "0.3", optional = true }
 wasm-bindgen = { version = "=0.2.130", optional = true }
 
