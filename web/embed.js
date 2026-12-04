@@ -28,6 +28,67 @@ const SCROLL_KEYS = new Set([
     "ArrowRight",
 ]);
 
+function readControlsOverride() {
+    if (typeof window === "undefined") {
+        return null;
+    }
+    try {
+        const param = new URLSearchParams(window.location.search).get("controls");
+        if (param === "touch" || param === "mobile") {
+            return "mobile";
+        }
+        if (param === "desktop" || param === "keyboard") {
+            return "desktop";
+        }
+    } catch {
+        // Ignore malformed query strings.
+    }
+    return null;
+}
+
+/**
+ * Dynamically detects whether the user is on a mobile/touch primary surface.
+ * Supports `?controls=touch` / `?controls=desktop` query overrides for testing.
+ *
+ * @param {"auto" | "mobile" | "desktop"} [surfaceMode="auto"]
+ * @returns {boolean}
+ */
+export function detectMobileSurface(surfaceMode = "auto") {
+    if (surfaceMode === "mobile") {
+        return true;
+    }
+    if (surfaceMode === "desktop") {
+        return false;
+    }
+
+    const override = readControlsOverride();
+    if (override === "mobile") {
+        return true;
+    }
+    if (override === "desktop") {
+        return false;
+    }
+
+    if (typeof window === "undefined") {
+        return false;
+    }
+
+    const coarsePointer =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(pointer: coarse)").matches;
+    const noHover =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(hover: none)").matches;
+    const hasTouchPoints =
+        typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
+
+    if (coarsePointer && (noHover || window.innerWidth <= 1024)) {
+        return true;
+    }
+
+    return noHover && hasTouchPoints;
+}
+
 class RetroSynth {
     constructor(enabled) {
         this.enabled = Boolean(enabled);
@@ -164,6 +225,7 @@ function isEditableElement(target) {
  * @param {string|URL} [options.wasmUrl]
  * @param {boolean} [options.soundEnabled=true]
  * @param {boolean} [options.captureWindowKeys=true]
+ * @param {"auto" | "mobile" | "desktop"} [options.surfaceMode="auto"]
  * @param {(state: object) => void} [options.onStateChange]
  */
 export async function mountHammerBros({
@@ -171,6 +233,7 @@ export async function mountHammerBros({
     wasmUrl,
     soundEnabled = true,
     captureWindowKeys = true,
+    surfaceMode = "auto",
     onStateChange,
 } = {}) {
     if (wasmUrl) {
@@ -187,6 +250,12 @@ export async function mountHammerBros({
     const game = new WasmGame(canvasId);
     const synth = new RetroSynth(soundEnabled);
 
+    const hasExplicitSurfaceOverride =
+        surfaceMode !== "auto" || readControlsOverride() !== null;
+    let lockedTouchFromInteraction = false;
+
+    game.set_mobile_mode(detectMobileSurface(surfaceMode));
+
     let destroyed = false;
     let rafId = null;
     let lastTimestamp = null;
@@ -201,6 +270,7 @@ export async function mountHammerBros({
         p2Score: game.p2_score(),
         monstersRemaining: game.monsters_remaining(),
         p2AiEnabled: game.is_p2_ai(),
+        mobileMode: game.is_mobile_mode(),
         soundEnabled: synth.enabled,
     });
 
@@ -228,10 +298,19 @@ export async function mountHammerBros({
         canvas.tabIndex = 0;
     }
 
-    const handleCanvasPointerDown = () => {
+    const handleCanvasPointerDown = (event) => {
         synth.unlock();
         if (!captureWindowKeys) {
             canvas.focus();
+        }
+        if (
+            !hasExplicitSurfaceOverride &&
+            event.pointerType === "touch" &&
+            !game.is_mobile_mode()
+        ) {
+            lockedTouchFromInteraction = true;
+            game.set_mobile_mode(true);
+            emitStateIfChanged();
         }
     };
 
@@ -273,6 +352,29 @@ export async function mountHammerBros({
             lastTimestamp = null;
         }
     };
+
+    const mediaQueries = [];
+    const handleMediaChange = () => {
+        if (destroyed || hasExplicitSurfaceOverride || lockedTouchFromInteraction) {
+            return;
+        }
+        const nextMobile = detectMobileSurface("auto");
+        if (nextMobile !== game.is_mobile_mode()) {
+            game.clear_keys();
+            game.set_mobile_mode(nextMobile);
+            emitStateIfChanged();
+        }
+    };
+
+    if (!hasExplicitSurfaceOverride && typeof window.matchMedia === "function") {
+        for (const query of ["(pointer: coarse)", "(hover: none)"]) {
+            const mql = window.matchMedia(query);
+            if (typeof mql.addEventListener === "function") {
+                mql.addEventListener("change", handleMediaChange);
+                mediaQueries.push(mql);
+            }
+        }
+    }
 
     keyTarget.addEventListener("keydown", handleKeyDown);
     keyTarget.addEventListener("keyup", handleKeyUp);
@@ -330,6 +432,25 @@ export async function mountHammerBros({
             game.set_p2_ai(Boolean(enabled));
             emitStateIfChanged();
         },
+        setMobileMode(enabled) {
+            if (destroyed) return;
+            game.set_mobile_mode(Boolean(enabled));
+            emitStateIfChanged();
+        },
+        isMobileMode() {
+            return destroyed ? false : game.is_mobile_mode();
+        },
+        setVirtualStick(x, y) {
+            if (destroyed) return;
+            game.set_virtual_stick(x, y);
+        },
+        setVirtualSwing(pressed) {
+            if (destroyed) return;
+            if (pressed) {
+                synth.unlock();
+            }
+            game.set_virtual_swing(Boolean(pressed));
+        },
         setSoundEnabled(enabled) {
             if (destroyed) return;
             synth.setEnabled(enabled);
@@ -352,6 +473,9 @@ export async function mountHammerBros({
             if (rafId !== null) {
                 window.cancelAnimationFrame(rafId);
                 rafId = null;
+            }
+            for (const mql of mediaQueries) {
+                mql.removeEventListener("change", handleMediaChange);
             }
             keyTarget.removeEventListener("keydown", handleKeyDown);
             keyTarget.removeEventListener("keyup", handleKeyUp);

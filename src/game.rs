@@ -170,6 +170,7 @@ pub struct GameState {
     pub wave_banner_timer: f32,
     pub elapsed_time: f32,
     pub p2_ai_enabled: bool,
+    pub mobile_mode: bool,
     pub screen_shake: f32,
     pub shake_offset: Vec2,
     next_monster_id: u32,
@@ -198,6 +199,7 @@ impl GameState {
             wave_banner_timer: 0.0,
             elapsed_time: 0.0,
             p2_ai_enabled: true,
+            mobile_mode: false,
             screen_shake: 0.0,
             shake_offset: Vec2::zero(),
             next_monster_id: 1,
@@ -245,11 +247,30 @@ impl GameState {
         std::mem::take(&mut self.sound_events)
     }
 
+    pub fn set_mobile_mode(&mut self, enabled: bool) {
+        self.mobile_mode = enabled;
+        if enabled {
+            self.p2_ai_enabled = true;
+        }
+    }
+
+    pub fn is_mobile_mode(&self) -> bool {
+        self.mobile_mode
+    }
+
     pub fn set_p2_ai(&mut self, enabled: bool) {
+        if self.mobile_mode {
+            self.p2_ai_enabled = true;
+            return;
+        }
         self.p2_ai_enabled = enabled;
     }
 
     pub fn toggle_p2_ai(&mut self) {
+        if self.mobile_mode {
+            self.p2_ai_enabled = true;
+            return;
+        }
         self.p2_ai_enabled = !self.p2_ai_enabled;
         let label: &str = if self.p2_ai_enabled {
             "BOT BRO ON"
@@ -385,13 +406,14 @@ impl GameState {
         let toggle_ai_pressed: bool = input.toggle_ai && !self.prev_input.toggle_ai;
         let pause_pressed: bool = input.pause && !self.prev_input.pause;
 
-        if toggle_ai_pressed {
+        if toggle_ai_pressed && !self.mobile_mode {
             self.toggle_p2_ai();
         }
 
         let human_p2_active: bool = input.player2.movement_axis().length_squared() > 0.0
             || (input.player2.swing && !self.prev_input.player2.swing);
-        if self.p2_ai_enabled
+        if !self.mobile_mode
+            && self.p2_ai_enabled
             && (self.phase == GamePhase::Playing || self.phase == GamePhase::WaveBanner)
             && human_p2_active
         {
@@ -976,6 +998,7 @@ mod tests {
             left: false,
             right: true,
             swing: false,
+            analog_axis: None,
         };
 
         let start: Vec2 = player.get_location();
@@ -1302,5 +1325,66 @@ mod tests {
         assert_eq!(first_award, SLIME_SCORE);
         assert_eq!(second_award, SLIME_SCORE * 2);
         assert_eq!(game.players[0].combo_multiplier(), 2);
+    }
+
+    #[test]
+    fn test_mobile_mode_forces_and_locks_bot_bro() {
+        let mut game: GameState = GameState::with_default_arena();
+        enter_playing_without_monsters(&mut game);
+        game.spawn_monster_at(MonsterKind::Slime, 1080.0, 620.0);
+
+        assert!(!game.p2_ai_enabled);
+        game.set_mobile_mode(true);
+        assert!(game.is_mobile_mode());
+        assert!(game.p2_ai_enabled);
+
+        // Attempting to toggle or disable Bot Bro while in mobile mode must keep it locked on.
+        game.set_p2_ai(false);
+        assert!(game.p2_ai_enabled);
+        game.toggle_p2_ai();
+        assert!(game.p2_ai_enabled);
+
+        // Toggle key and human P2 input must also be ignored in mobile mode.
+        let p2_and_toggle: InputState = InputState {
+            player2: PlayerInput {
+                right: true,
+                swing: true,
+                ..PlayerInput::default()
+            },
+            toggle_ai: true,
+            ..InputState::default()
+        };
+        game.update(1.0 / 60.0, p2_and_toggle);
+        assert!(game.p2_ai_enabled);
+
+        // Exiting mobile mode restores ability to switch back to 2P Local.
+        game.set_mobile_mode(false);
+        game.set_p2_ai(false);
+        assert!(!game.p2_ai_enabled);
+    }
+
+    #[test]
+    fn test_analog_stick_movement_and_clamping() {
+        let mut player: Player = Player::new(1, "Bro 1", 300.0, 300.0, TURQUOISE);
+
+        // Half tilt moves at half PLAYER_MOVEMENT_SPEED.
+        let half_tilt: PlayerInput = PlayerInput {
+            analog_axis: Some(Vec2::new(0.5, 0.0)),
+            ..PlayerInput::default()
+        };
+        let start_half: Vec2 = player.get_location();
+        player.apply_movement(half_tilt, 1.0);
+        let moved_half: f32 = start_half.distance_to(player.get_location());
+        assert!((moved_half - PLAYER_MOVEMENT_SPEED * 0.5).abs() < 0.05);
+
+        // Over-unit diagonal analog vector clamps to full PLAYER_MOVEMENT_SPEED.
+        let full_diag: PlayerInput = PlayerInput {
+            analog_axis: Some(Vec2::new(1.5, 1.5)),
+            ..PlayerInput::default()
+        };
+        let start_full: Vec2 = player.get_location();
+        player.apply_movement(full_diag, 1.0);
+        let moved_full: f32 = start_full.distance_to(player.get_location());
+        assert!((moved_full - PLAYER_MOVEMENT_SPEED).abs() < 0.05);
     }
 }

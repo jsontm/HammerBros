@@ -10,18 +10,19 @@ Two-player dungeon wave-survival brawler built in pure Rust with both a native `
 * **5 Escalating Co-op Waves:** Slime Cellar, Goblin Ambush, Brute Force, Monster Mash, and the Final Wave against the **Dread Ogre** boss (with telegraphed charge attacks and HP-threshold reinforcements).
 * **Directional Hammer Combat:** 8-way swept-arc melee swings with knockback, cooldowns, single-hit-per-swing tracking, combo multipliers (`1x`–`4x`), impact particles, floating score popups, and screen shake.
 * **1P + Bot Bro & Seamless 2P Drop-In:** Play solo alongside an AI Bot Bro (toggle with `B`), or let Player 2 jump straight in at any moment by pressing any Bro 2 key.
+* **Automatic Mobile Touch Mode:** Dynamically detects touch/mobile surfaces (`(pointer: coarse)` / touch interaction), locks gameplay to **1P + Bot Bro** (disabling 2P local), and renders a multi-touch on-screen thumbstick + **SMASH** attack overlay (preview on desktop with `?controls=touch`).
 * **Buddy Revive:** Stand within range of a downed bro for `1.4s` to revive them mid-wave; Game Over only triggers when both bros are downed.
 
 ## Controls
 
 | Action | Bro 1 (Turquoise) | Bro 2 (Orange) | Global |
 | --- | --- | --- | --- |
-| Move (8-way) | `W` `A` `S` `D` | `Arrow Keys` | — |
-| Swing Hammer | `Space` or `F` | `Enter`, `Right Shift`, or `/` | — |
-| Start Game | — | — | `Space` or `Enter` |
-| Toggle Bot Bro (`1P+AI` / `2P`) | — | — | `B` |
-| Pause / Resume | — | — | `P` or `Esc` |
-| Instant Replay | — | — | `R` |
+| Move (8-way / 360° touch) | `W` `A` `S` `D` or Virtual Thumbstick | `Arrow Keys` (Desktop) | — |
+| Swing Hammer | `Space`, `F`, or `SMASH` Button | `Enter`, `Right Shift`, or `/` (Desktop) | — |
+| Start Game | — | — | `Space`, `Enter`, or `Start` |
+| Toggle Bot Bro (`1P+AI` / `2P`) | — | — | `B` (Desktop only; locked `1P+AI` on mobile) |
+| Pause / Resume | — | — | `P`, `Esc`, or `Pause` |
+| Instant Replay | — | — | `R` or `Restart` |
 
 ## Development & Builds
 

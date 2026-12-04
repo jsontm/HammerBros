@@ -150,11 +150,13 @@ impl Player {
         }
 
         let axis: Vec2 = input.movement_axis();
-        if axis.length_squared() > 0.0 {
-            let direction: Vec2 = axis.normalized();
+        let length: f32 = axis.length();
+        if length > 0.0001 {
+            let direction: Vec2 = Vec2::new(axis.x / length, axis.y / length);
+            let speed_scale: f32 = length.min(1.0);
             self.facing = direction;
-            self.location += direction * (PLAYER_MOVEMENT_SPEED * dt);
-            self.walk_cycle += dt * 10.0;
+            self.location += direction * (PLAYER_MOVEMENT_SPEED * speed_scale * dt);
+            self.walk_cycle += dt * 10.0 * speed_scale;
         }
     }
 
