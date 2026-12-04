@@ -7,7 +7,7 @@ pub const HAMMER_HEAD_RADIUS: f32 = 18.0;
 pub const HAMMER_ARC_RADIANS: f32 = PI * 0.72;
 pub const HAMMER_SWING_DURATION: f32 = 0.22;
 pub const HAMMER_COOLDOWN: f32 = 0.32;
-pub const HAMMER_DAMAGE: i32 = 1;
+pub const HAMMER_DAMAGE: f32 = 1.0;
 pub const HAMMER_KNOCKBACK: f32 = 460.0;
 
 const SWEEP_ANGLE_STEP: f32 = 0.08;
