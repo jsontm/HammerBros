@@ -5,25 +5,25 @@ use crate::geometry::{
 
 pub const SLIME_SIZE: f32 = 30.0;
 pub const SLIME_SPEED: f32 = 105.0;
-pub const SLIME_HEALTH: i32 = 1;
+pub const SLIME_HEALTH: f32 = 1.0;
 pub const SLIME_SCORE: u32 = 100;
 pub const SLIME_KNOCKBACK_MULT: f32 = 1.0;
 
 pub const GOBLIN_SIZE: f32 = 28.0;
 pub const GOBLIN_SPEED: f32 = 165.0;
-pub const GOBLIN_HEALTH: i32 = 2;
+pub const GOBLIN_HEALTH: f32 = 2.0;
 pub const GOBLIN_SCORE: u32 = 175;
 pub const GOBLIN_KNOCKBACK_MULT: f32 = 1.15;
 
 pub const BRUTE_SIZE: f32 = 44.0;
 pub const BRUTE_SPEED: f32 = 88.0;
-pub const BRUTE_HEALTH: i32 = 3;
+pub const BRUTE_HEALTH: f32 = 3.0;
 pub const BRUTE_SCORE: u32 = 300;
 pub const BRUTE_KNOCKBACK_MULT: f32 = 0.55;
 
 pub const BOSS_SIZE: f32 = 68.0;
 pub const BOSS_SPEED: f32 = 112.0;
-pub const BOSS_HEALTH: i32 = 14;
+pub const BOSS_HEALTH: f32 = 14.0;
 pub const BOSS_SCORE: u32 = 1500;
 pub const BOSS_CONTACT_DAMAGE: i32 = 2;
 pub const BOSS_KNOCKBACK_MULT: f32 = 0.30;
@@ -39,6 +39,7 @@ const BOSS_CHARGE_MAX_DISTANCE: f32 = 580.0;
 
 const MONSTER_HIT_FLASH_DURATION: f32 = 0.16;
 const MONSTER_KNOCKBACK_DRAG: f32 = 7.5;
+const MONSTER_ALIVE_EPSILON: f32 = 0.001;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MonsterKind {
@@ -67,7 +68,7 @@ impl MonsterKind {
         }
     }
 
-    pub fn max_health(&self) -> i32 {
+    pub fn max_health(&self) -> f32 {
         match self {
             MonsterKind::Slime => SLIME_HEALTH,
             MonsterKind::Goblin => GOBLIN_HEALTH,
@@ -134,8 +135,8 @@ pub struct Monster {
     location: Vec2,
     pub width: f32,
     pub height: f32,
-    pub health: i32,
-    pub max_health: i32,
+    pub health: f32,
+    pub max_health: f32,
     pub facing: Vec2,
     pub knockback_velocity: Vec2,
     pub hit_flash_timer: f32,
@@ -149,7 +150,7 @@ pub struct Monster {
 impl Monster {
     pub fn new(id: u32, kind: MonsterKind, x: f32, y: f32) -> Monster {
         let size: f32 = kind.size();
-        let max_health: i32 = kind.max_health();
+        let max_health: f32 = kind.max_health();
 
         Monster {
             id,
@@ -195,23 +196,26 @@ impl Monster {
     }
 
     pub fn is_alive(&self) -> bool {
-        self.health > 0
+        self.health > MONSTER_ALIVE_EPSILON
     }
 
     pub fn health_ratio(&self) -> f32 {
-        if self.max_health <= 0 {
+        if self.max_health <= 0.0 {
             0.0
         } else {
-            clamp(self.health as f32 / self.max_health as f32, 0.0, 1.0)
+            clamp(self.health / self.max_health, 0.0, 1.0)
         }
     }
 
-    pub fn apply_hit(&mut self, damage: i32, knockback_dir: Vec2, knockback_force: f32) -> bool {
-        if !self.is_alive() || damage <= 0 {
+    pub fn apply_hit(&mut self, damage: f32, knockback_dir: Vec2, knockback_force: f32) -> bool {
+        if !self.is_alive() || damage <= 0.0 {
             return false;
         }
 
-        self.health = (self.health - damage).max(0);
+        self.health = (self.health - damage).max(0.0);
+        if self.health <= MONSTER_ALIVE_EPSILON {
+            self.health = 0.0;
+        }
         self.hit_flash_timer = MONSTER_HIT_FLASH_DURATION;
 
         let dir: Vec2 = knockback_dir.normalized();

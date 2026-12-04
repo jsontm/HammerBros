@@ -12,9 +12,10 @@ use crate::player::{Player, PLAYER_DIMENSIONS, PLAYER_REVIVE_RADIUS};
 
 pub const DEFAULT_ARENA_WIDTH: f32 = 1200.0;
 pub const DEFAULT_ARENA_HEIGHT: f32 = 720.0;
-pub const TOTAL_WAVES: usize = 5;
+pub const TOTAL_WAVES: usize = 10;
 pub const MIN_SPAWN_PLAYER_DISTANCE: f32 = 230.0;
 pub const WAVE_BANNER_DURATION: f32 = 1.65;
+pub const BOT_HAMMER_DAMAGE_MULTIPLIER: f32 = 0.20;
 
 const MAX_DT: f32 = 0.05;
 const EDGE_SPAWN_MARGIN: f32 = 8.0;
@@ -22,6 +23,7 @@ const EDGE_SPAWN_ATTEMPTS: usize = 36;
 const MONSTER_SEPARATION_STRENGTH: f32 = 180.0;
 const SCREEN_SHAKE_DECAY: f32 = 28.0;
 const DEFAULT_RNG_SEED: u64 = 0x5EED_CAFE_BAAD_F00D;
+const BOT_HAMMER_KNOCKBACK_MULTIPLIER: f32 = 0.65;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GamePhase {
@@ -147,12 +149,47 @@ pub fn wave_definition(wave_number: usize) -> WaveDefinition {
             brutes: 4,
             bosses: 0,
         },
-        _ => WaveDefinition {
-            name: "Final Wave: Dread Ogre",
+        5 => WaveDefinition {
+            name: "Dread Ogre",
             slimes: 3,
             goblins: 2,
             brutes: 0,
             bosses: 1,
+        },
+        6 => WaveDefinition {
+            name: "Goblin Rush",
+            slimes: 3,
+            goblins: 9,
+            brutes: 2,
+            bosses: 0,
+        },
+        7 => WaveDefinition {
+            name: "Iron Phalanx",
+            slimes: 4,
+            goblins: 4,
+            brutes: 6,
+            bosses: 0,
+        },
+        8 => WaveDefinition {
+            name: "Dungeon Swarm",
+            slimes: 8,
+            goblins: 7,
+            brutes: 5,
+            bosses: 0,
+        },
+        9 => WaveDefinition {
+            name: "Ogre Vanguard",
+            slimes: 0,
+            goblins: 4,
+            brutes: 4,
+            bosses: 1,
+        },
+        _ => WaveDefinition {
+            name: "Final Wave: Twin Dread Ogres",
+            slimes: 4,
+            goblins: 4,
+            brutes: 0,
+            bosses: 2,
         },
     }
 }
@@ -241,6 +278,26 @@ impl GameState {
         self.monsters
             .iter()
             .find(|monster| monster.kind == MonsterKind::Boss && monster.is_alive())
+    }
+
+    pub fn boss_health_summary(&self) -> Option<(f32, f32, usize)> {
+        let mut total_health: f32 = 0.0;
+        let mut total_max_health: f32 = 0.0;
+        let mut count: usize = 0;
+
+        for monster in self.monsters.iter() {
+            if monster.kind == MonsterKind::Boss && monster.is_alive() {
+                total_health += monster.health;
+                total_max_health += monster.max_health;
+                count += 1;
+            }
+        }
+
+        if count > 0 {
+            Some((total_health, total_max_health, count))
+        } else {
+            None
+        }
     }
 
     pub fn drain_sound_events(&mut self) -> Vec<SoundEvent> {
@@ -655,10 +712,21 @@ impl GameState {
 
                 self.players[player_index].hammer.mark_hit(monster.id);
 
+                let is_bot_bro: bool = player_index == 1 && self.p2_ai_enabled;
+                let damage: f32 = if is_bot_bro {
+                    HAMMER_DAMAGE * BOT_HAMMER_DAMAGE_MULTIPLIER
+                } else {
+                    HAMMER_DAMAGE
+                };
+                let knockback: f32 = if is_bot_bro {
+                    HAMMER_KNOCKBACK * BOT_HAMMER_KNOCKBACK_MULTIPLIER
+                } else {
+                    HAMMER_KNOCKBACK
+                };
+
                 let monster_center: Vec2 = monster.center();
                 let knockback_dir: Vec2 = (monster_center - origin).normalized();
-                let killed: bool =
-                    monster.apply_hit(HAMMER_DAMAGE, knockback_dir, HAMMER_KNOCKBACK);
+                let killed: bool = monster.apply_hit(damage, knockback_dir, knockback);
 
                 if killed {
                     let awarded: u32 =
@@ -683,7 +751,7 @@ impl GameState {
                     pending_particles.push((monster_center, WHITE, 7, 170.0));
                     pending_particles.push((monster_center, monster.kind.color(), 5, 140.0));
                     self.sound_events.push(SoundEvent::MonsterHit);
-                    shake_to_add = shake_to_add.max(4.5);
+                    shake_to_add = shake_to_add.max(if is_bot_bro { 1.5 } else { 4.5 });
 
                     let summons: Vec<MonsterKind> = monster.take_pending_summons();
                     if !summons.is_empty() {
@@ -1079,8 +1147,8 @@ mod tests {
             .find(|monster| monster.id == behind_id)
             .expect("behind brute should still be alive");
 
-        assert_eq!(front_monster.health, MonsterKind::Brute.max_health() - 1);
-        assert_eq!(behind_monster.health, MonsterKind::Brute.max_health());
+        assert!((front_monster.health - (MonsterKind::Brute.max_health() - 1.0)).abs() < 0.001);
+        assert!((behind_monster.health - MonsterKind::Brute.max_health()).abs() < 0.001);
     }
 
     #[test]
@@ -1241,17 +1309,17 @@ mod tests {
         assert_eq!(boss.health, BOSS_HEALTH);
 
         // Drop boss to 10/14 (~71.4%) -> no summons yet.
-        boss.apply_hit(4, Vec2::new(1.0, 0.0), 0.0);
+        boss.apply_hit(4.0, Vec2::new(1.0, 0.0), 0.0);
         assert!(boss.take_pending_summons().is_empty());
 
         // Drop boss to 9/14 (~64.3% <= 67%) -> first summon tier triggers once.
-        boss.apply_hit(1, Vec2::new(1.0, 0.0), 0.0);
+        boss.apply_hit(1.0, Vec2::new(1.0, 0.0), 0.0);
         let tier_one: Vec<MonsterKind> = boss.take_pending_summons();
         assert!(!tier_one.is_empty());
         assert!(boss.take_pending_summons().is_empty());
 
         // Drop boss to 4/14 (~28.6% <= 34%) -> second summon tier triggers once.
-        boss.apply_hit(5, Vec2::new(1.0, 0.0), 0.0);
+        boss.apply_hit(5.0, Vec2::new(1.0, 0.0), 0.0);
         let tier_two: Vec<MonsterKind> = boss.take_pending_summons();
         assert!(!tier_two.is_empty());
         assert!(boss.take_pending_summons().is_empty());
@@ -1386,5 +1454,76 @@ mod tests {
         player.apply_movement(full_diag, 1.0);
         let moved_full: f32 = start_full.distance_to(player.get_location());
         assert!((moved_full - PLAYER_MOVEMENT_SPEED).abs() < 0.05);
+    }
+
+    #[test]
+    fn test_bot_bro_deals_twenty_percent_damage() {
+        let mut game: GameState = GameState::with_default_arena();
+        enter_playing_without_monsters(&mut game);
+        game.set_p2_ai(true);
+
+        game.players[0].set_location(120.0, 120.0);
+        game.players[1].set_location(500.0, 320.0);
+        game.players[1].facing = Vec2::new(1.0, 0.0);
+
+        let slime_id: u32 = game.spawn_monster_at(MonsterKind::Slime, 558.0, 322.0);
+        // Second distant slime keeps the wave active.
+        game.spawn_monster_at(MonsterKind::Slime, 1080.0, 620.0);
+
+        // Let Bot Bro complete one full swing against the Slime.
+        let step: f32 = 1.0 / 60.0;
+        let frames: usize = (HAMMER_SWING_DURATION / step).ceil() as usize + 1;
+        for _ in 0..frames {
+            game.update(step, InputState::default());
+        }
+
+        let slime: &Monster = game
+            .monsters
+            .iter()
+            .find(|monster| monster.id == slime_id)
+            .expect("Bot Bro should chip Slime to 80% HP, not one-shot it");
+        let expected_hp: f32 =
+            MonsterKind::Slime.max_health() - (HAMMER_DAMAGE * BOT_HAMMER_DAMAGE_MULTIPLIER);
+        assert!(
+            (slime.health - expected_hp).abs() < 0.001,
+            "expected {}, got {}",
+            expected_hp,
+            slime.health
+        );
+    }
+
+    #[test]
+    fn test_ten_wave_progression_and_twin_boss_finale() {
+        assert_eq!(TOTAL_WAVES, 10);
+
+        for wave_num in 1..=TOTAL_WAVES {
+            let def: WaveDefinition = wave_definition(wave_num);
+            let total_foes: usize = def.slimes + def.goblins + def.brutes + def.bosses;
+            assert!(total_foes > 0, "wave {} should spawn enemies", wave_num);
+        }
+
+        assert_eq!(wave_definition(5).bosses, 1);
+        assert_eq!(wave_definition(10).bosses, 2);
+
+        // Clearing Wave 5 advances to Wave 6 instead of ending in Victory.
+        let mut game: GameState = GameState::with_default_arena();
+        enter_playing_without_monsters(&mut game);
+        game.wave = 5;
+        game.monsters.clear();
+        game.update(1.0 / 60.0, InputState::default());
+        assert_eq!(game.wave, 6);
+        assert_eq!(game.phase, GamePhase::WaveBanner);
+
+        // Wave 10 spawns Twin Dread Ogres reflected in boss_health_summary().
+        game.wave = TOTAL_WAVES;
+        game.phase = GamePhase::WaveBanner;
+        game.wave_banner_timer = 0.01;
+        game.update(0.05, InputState::default());
+        let (hp, max_hp, boss_count): (f32, f32, usize) = game
+            .boss_health_summary()
+            .expect("Wave 10 should spawn Twin Dread Ogres");
+        assert_eq!(boss_count, 2);
+        assert!((hp - BOSS_HEALTH * 2.0).abs() < 0.001);
+        assert!((max_hp - BOSS_HEALTH * 2.0).abs() < 0.001);
     }
 }

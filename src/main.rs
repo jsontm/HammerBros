@@ -539,11 +539,8 @@ impl MyGame {
             eye_color,
         )?;
 
-        // Overhead health bar for damaged multi-HP non-boss monsters.
-        if monster.kind != MonsterKind::Boss
-            && monster.max_health > 1
-            && monster.health < monster.max_health
-        {
+        // Overhead health bar for any damaged non-boss monster (including Bot Bro chip damage).
+        if monster.kind != MonsterKind::Boss && monster.health < monster.max_health {
             let bar_w: f32 = monster.width.max(32.0);
             let bar_x: f32 = center.x - bar_w * 0.5;
             let bar_y: f32 = loc.y - 10.0;
@@ -637,11 +634,16 @@ impl MyGame {
             }
         }
 
-        // Boss health bar at bottom of arena when Dread Ogre is active.
-        if let Some(boss) = self.game.boss() {
+        // Boss health bar at bottom of arena when Dread Ogre(s) are active.
+        if let Some((boss_hp, boss_max_hp, _)) = self.game.boss_health_summary() {
             let bar_w: f32 = 480.0;
             let bar_x: f32 = (self.game.arena_width - bar_w) * 0.5;
             let bar_y: f32 = self.game.arena_height - 38.0;
+            let ratio: f32 = if boss_max_hp > 0.0 {
+                (boss_hp / boss_max_hp).max(0.0).min(1.0)
+            } else {
+                0.0
+            };
             builder.rectangle(
                 DrawMode::fill(),
                 Rect::new(bar_x - 3.0, bar_y - 3.0, bar_w + 6.0, 22.0),
@@ -649,7 +651,7 @@ impl MyGame {
             )?;
             builder.rectangle(
                 DrawMode::fill(),
-                Rect::new(bar_x, bar_y, bar_w * boss.health_ratio(), 16.0),
+                Rect::new(bar_x, bar_y, bar_w * ratio, 16.0),
                 to_ggez_color(CRIMSON),
             )?;
         }
@@ -725,11 +727,21 @@ impl MyGame {
             DrawParam::default().dest(GlamVec2::new(self.game.arena_width - 20.0, 8.0)),
         );
 
-        if let Some(boss) = self.game.boss() {
+        if let Some((boss_hp, boss_max_hp, boss_count)) = self.game.boss_health_summary() {
+            let prefix: String = if boss_count > 1 {
+                format!("TWIN DREAD OGRES (x{})", boss_count)
+            } else {
+                String::from("DREAD OGRE")
+            };
             let mut boss_label: Text = Text::new(
-                TextFragment::new(format!("DREAD OGRE  {}/{}", boss.health, boss.max_health))
-                    .color(to_ggez_color(GOLD))
-                    .scale(PxScale::from(16.0)),
+                TextFragment::new(format!(
+                    "{}  {}/{}",
+                    prefix,
+                    boss_hp.ceil() as i32,
+                    boss_max_hp.round() as i32
+                ))
+                .color(to_ggez_color(GOLD))
+                .scale(PxScale::from(16.0)),
             );
             boss_label
                 .set_bounds(GlamVec2::new(self.game.arena_width, f32::INFINITY))
@@ -787,7 +799,8 @@ impl MyGame {
             GamePhase::Victory => (
                 String::from("VICTORY!"),
                 format!(
-                    "Dread Ogre Defeated!   Team Score: {}   (Bro 1: {}  |  Bro 2: {})",
+                    "All {} Waves Cleared!   Team Score: {}   (Bro 1: {}  |  Bro 2: {})",
+                    TOTAL_WAVES,
                     self.game.team_score(),
                     self.game.players[0].score,
                     self.game.players[1].score

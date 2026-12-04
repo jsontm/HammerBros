@@ -7,9 +7,9 @@ Two-player dungeon wave-survival brawler built in pure Rust with both a native `
 * Before committing to this package please run the default Rust formatter on the modified file (e.g. `rustfmt src/main.rs` or `cargo fmt`).
 
 ## Features
-* **5 Escalating Co-op Waves:** Slime Cellar, Goblin Ambush, Brute Force, Monster Mash, and the Final Wave against the **Dread Ogre** boss (with telegraphed charge attacks and HP-threshold reinforcements).
+* **10 Escalating Co-op Waves:** Progress from Slime Cellar through the Wave 5 **Dread Ogre**, Goblin Rush, Iron Phalanx, Dungeon Swarm, Ogre Vanguard, and the Final Wave against **Twin Dread Ogres** (with telegraphed charge attacks and HP-threshold reinforcements).
 * **Directional Hammer Combat:** 8-way swept-arc melee swings with knockback, cooldowns, single-hit-per-swing tracking, combo multipliers (`1x`–`4x`), impact particles, floating score popups, and screen shake.
-* **1P + Bot Bro & Seamless 2P Drop-In:** Play solo alongside an AI Bot Bro (toggle with `B`), or let Player 2 jump straight in at any moment by pressing any Bro 2 key.
+* **1P + Bot Bro & Seamless 2P Drop-In:** Play solo alongside a supportive AI Bot Bro (deals 20% chip damage, peels enemies, and prioritizes reviving you; toggle with `B`), or let Player 2 jump straight in at full damage by pressing any Bro 2 key.
 * **Automatic Mobile Touch Mode:** Dynamically detects touch/mobile surfaces (`(pointer: coarse)` / touch interaction), locks gameplay to **1P + Bot Bro** (disabling 2P local), and renders a multi-touch on-screen thumbstick + **SMASH** attack overlay (preview on desktop with `?controls=touch`).
 * **Buddy Revive:** Stand within range of a downed bro for `1.4s` to revive them mid-wave; Game Over only triggers when both bros are downed.
 

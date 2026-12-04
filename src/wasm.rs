@@ -836,11 +836,8 @@ impl WasmGame {
         self.ctx.fill();
         self.ctx.restore();
 
-        // Overhead health bar for damaged multi-HP non-boss enemies.
-        if monster.kind != MonsterKind::Boss
-            && monster.max_health > 1
-            && monster.health < monster.max_health
-        {
+        // Overhead health bar for any damaged non-boss enemy (including Bot Bro chip damage).
+        if monster.kind != MonsterKind::Boss && monster.health < monster.max_health {
             let bar_w: f64 = (monster.width.max(32.0)) as f64;
             let bar_x: f64 = cx - bar_w * 0.5;
             let bar_y: f64 = loc.y as f64 - 11.0;
@@ -965,19 +962,23 @@ impl WasmGame {
         let p2_pips_x: f64 = width - 22.0 - (p2.max_health as f64 * 22.0 - 6.0);
         self.draw_hp_pips(p2_pips_x, 32.0, p2.health, p2.max_health, ORANGE);
 
-        // Boss health bar across bottom when Dread Ogre is active.
-        if let Some(boss) = self.game.boss() {
+        // Boss health bar across bottom when Dread Ogre(s) are active.
+        if let Some((boss_hp, boss_max_hp, boss_count)) = self.game.boss_health_summary() {
             let bar_w: f64 = 520.0;
             let bar_h: f64 = 18.0;
             let bar_x: f64 = (width - bar_w) * 0.5;
             let bar_y: f64 = height - 42.0;
+            let ratio: f64 = if boss_max_hp > 0.0 {
+                (boss_hp / boss_max_hp).max(0.0).min(1.0) as f64
+            } else {
+                0.0
+            };
 
             self.ctx.set_fill_style_str("rgba(10, 10, 16, 0.90)");
             self.ctx
                 .fill_rect(bar_x - 4.0, bar_y - 4.0, bar_w + 8.0, bar_h + 8.0);
             self.ctx.set_fill_style_str(&CRIMSON.to_css_rgba());
-            self.ctx
-                .fill_rect(bar_x, bar_y, bar_w * boss.health_ratio() as f64, bar_h);
+            self.ctx.fill_rect(bar_x, bar_y, bar_w * ratio, bar_h);
             self.ctx.set_stroke_style_str(&GOLD.to_css_rgba());
             self.ctx.set_line_width(2.0);
             self.ctx
@@ -986,7 +987,17 @@ impl WasmGame {
             self.ctx.set_text_align("center");
             self.ctx.set_font("bold 14px monospace");
             self.ctx.set_fill_style_str(&GOLD.to_css_rgba());
-            let label: String = format!("DREAD OGRE  {}/{} HP", boss.health, boss.max_health);
+            let title_prefix: String = if boss_count > 1 {
+                format!("TWIN DREAD OGRES (x{})", boss_count)
+            } else {
+                String::from("DREAD OGRE")
+            };
+            let label: String = format!(
+                "{}  {}/{} HP",
+                title_prefix,
+                boss_hp.ceil() as i32,
+                boss_max_hp.round() as i32
+            );
             let _ = self.ctx.fill_text(&label, width * 0.5, bar_y - 22.0);
         }
 
