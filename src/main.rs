@@ -154,6 +154,7 @@ impl MyGame {
             left: is_pressed(context, KeyCode::KeyA),
             right: is_pressed(context, KeyCode::KeyD),
             swing: is_pressed(context, KeyCode::Space) || is_pressed(context, KeyCode::KeyF),
+            analog_axis: None,
         };
 
         let player2: PlayerInput = PlayerInput {
@@ -164,6 +165,7 @@ impl MyGame {
             swing: is_pressed(context, KeyCode::Enter)
                 || is_pressed(context, KeyCode::ShiftRight)
                 || is_pressed(context, KeyCode::Slash),
+            analog_axis: None,
         };
 
         InputState {

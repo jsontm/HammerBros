@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Hammer Bros — Co-op Dungeon Wave Survival</title>
     <link
         rel="icon"
@@ -84,6 +84,7 @@
         .controls-bar {
             display: flex;
             flex-wrap: wrap;
+            align-items: center;
             gap: 8px;
         }
 
@@ -99,6 +100,7 @@
             border-radius: 7px;
             cursor: pointer;
             transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+            -webkit-tap-highlight-color: transparent;
         }
 
         button:hover {
@@ -108,6 +110,11 @@
 
         button:active {
             transform: translateY(1px);
+        }
+
+        button:disabled {
+            opacity: 0.48;
+            cursor: not-allowed;
         }
 
         button.primary {
@@ -125,15 +132,40 @@
             color: var(--turquoise);
         }
 
+        .mobile-mode-pill {
+            display: none;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 102, 26, 0.45);
+            background: rgba(255, 102, 26, 0.12);
+            color: #ffad80;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            user-select: none;
+        }
+
         .stage-frame {
             position: relative;
             width: 100%;
-            aspect-ratio: 5 / 3;
             background: #0d1019;
             border: 2px solid var(--panel-border);
             border-radius: 12px;
             overflow: hidden;
             box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        .canvas-wrap {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 5 / 3;
+            background: #0d1019;
         }
 
         #hammer-bros-canvas {
@@ -141,6 +173,167 @@
             width: 100%;
             height: 100%;
             outline: none;
+            touch-action: none;
+        }
+
+        /* On-screen mobile touch control overlay (hidden on desktop) */
+        .touch-overlay {
+            display: none;
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            padding: 14px 18px 16px;
+            align-items: flex-end;
+            justify-content: space-between;
+            pointer-events: none;
+            z-index: 4;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        html.is-mobile .touch-overlay {
+            display: flex;
+        }
+
+        html.is-mobile #btn-mode {
+            display: none;
+        }
+
+        html.is-mobile .mobile-mode-pill {
+            display: inline-flex;
+        }
+
+        html.is-mobile .legend {
+            display: none;
+        }
+
+        .joystick-zone {
+            position: relative;
+            width: clamp(104px, 24vw, 132px);
+            height: clamp(104px, 24vw, 132px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            touch-action: none;
+        }
+
+        .joystick-base {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            background: radial-gradient(
+                circle at center,
+                rgba(16, 22, 36, 0.52) 0%,
+                rgba(10, 14, 24, 0.72) 100%
+            );
+            border: 2px solid rgba(0, 255, 255, 0.42);
+            box-shadow:
+                inset 0 0 18px rgba(0, 255, 255, 0.14),
+                0 6px 18px rgba(0, 0, 0, 0.45);
+            transition: border-color 0.12s ease, box-shadow 0.12s ease;
+        }
+
+        .joystick-zone.is-active .joystick-base {
+            border-color: rgba(0, 255, 255, 0.85);
+            box-shadow:
+                inset 0 0 22px rgba(0, 255, 255, 0.24),
+                0 0 18px rgba(0, 255, 255, 0.22);
+        }
+
+        .joystick-tick {
+            position: absolute;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: rgba(238, 242, 255, 0.28);
+            pointer-events: none;
+        }
+
+        .joystick-tick.tick-n { top: 9px; left: 50%; transform: translateX(-50%); }
+        .joystick-tick.tick-s { bottom: 9px; left: 50%; transform: translateX(-50%); }
+        .joystick-tick.tick-w { left: 9px; top: 50%; transform: translateY(-50%); }
+        .joystick-tick.tick-e { right: 9px; top: 50%; transform: translateY(-50%); }
+
+        .joystick-knob {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 44%;
+            height: 44%;
+            margin-left: -22%;
+            margin-top: -22%;
+            border-radius: 50%;
+            background: radial-gradient(
+                circle at 35% 30%,
+                rgba(140, 255, 255, 0.95) 0%,
+                rgba(0, 215, 225, 0.82) 55%,
+                rgba(0, 130, 155, 0.88) 100%
+            );
+            border: 2px solid rgba(255, 255, 255, 0.72);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+            transform: translate3d(0px, 0px, 0px);
+            pointer-events: none;
+        }
+
+        .attack-btn {
+            pointer-events: auto;
+            touch-action: none;
+            width: clamp(84px, 20vw, 104px);
+            height: clamp(84px, 20vw, 104px);
+            border-radius: 50%;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+            border: 2.5px solid rgba(255, 214, 56, 0.78);
+            background: radial-gradient(
+                circle at 35% 30%,
+                rgba(255, 214, 56, 0.34) 0%,
+                rgba(26, 22, 34, 0.78) 72%
+            );
+            color: var(--gold);
+            box-shadow:
+                inset 0 0 18px rgba(255, 214, 56, 0.2),
+                0 6px 20px rgba(0, 0, 0, 0.5);
+            font-size: 12px;
+            font-weight: 900;
+            letter-spacing: 0.08em;
+            transition: transform 0.06s ease, box-shadow 0.1s ease, background 0.1s ease;
+        }
+
+        .attack-btn:hover {
+            border-color: var(--gold);
+            background: radial-gradient(
+                circle at 35% 30%,
+                rgba(255, 214, 56, 0.42) 0%,
+                rgba(26, 22, 34, 0.84) 72%
+            );
+        }
+
+        .attack-btn.is-active,
+        .attack-btn:active {
+            transform: scale(0.93);
+            border-color: #ffffff;
+            background: radial-gradient(
+                circle at 35% 30%,
+                rgba(255, 214, 56, 0.78) 0%,
+                rgba(255, 118, 38, 0.72) 78%
+            );
+            color: #10131e;
+            box-shadow: 0 0 22px rgba(255, 214, 56, 0.55);
+        }
+
+        .attack-icon {
+            width: 24px;
+            height: 24px;
+            display: block;
         }
 
         .legend {
@@ -181,6 +374,7 @@
             text-align: center;
             flex-direction: column;
             gap: 10px;
+            z-index: 6;
         }
 
         .error-banner.visible {
@@ -198,6 +392,40 @@
 
             .legend {
                 font-size: 11px;
+            }
+        }
+
+        /* On narrow portrait mobile viewports, place the touch control overlay in a
+           dedicated ergonomic dock inside the game frame so thumbs never obscure the arena. */
+        @media (max-width: 640px) {
+            html.is-mobile .touch-overlay {
+                position: relative;
+                padding: 12px 18px 14px;
+                background: linear-gradient(
+                    180deg,
+                    rgba(13, 16, 25, 0.96) 0%,
+                    rgba(18, 23, 37, 0.98) 100%
+                );
+                border-top: 1px solid rgba(255, 255, 255, 0.08);
+            }
+
+            html.is-mobile .toolbar {
+                padding: 8px 10px;
+                gap: 6px;
+            }
+
+            html.is-mobile .brand-title {
+                font-size: 14px;
+            }
+
+            html.is-mobile button {
+                font-size: 12px;
+                padding: 7px 10px;
+            }
+
+            html.is-mobile .mobile-mode-pill {
+                font-size: 11px;
+                padding: 5px 8px;
             }
         }
 
@@ -243,6 +471,9 @@
                 <span class="brand-tag">Rust + WebAssembly</span>
             </div>
             <div class="controls-bar">
+                <span id="mobile-mode-pill" class="mobile-mode-pill" aria-label="Single player with Bot Bro">
+                    1P + Bot Bro
+                </span>
                 <button id="btn-start" class="primary" type="button">Start</button>
                 <button id="btn-pause" type="button">Pause</button>
                 <button id="btn-mode" class="active-toggle" type="button">1P + Bot Bro</button>
@@ -251,12 +482,48 @@
         </header>
 
         <section class="stage-frame" aria-label="Hammer Bros game arena">
-            <canvas id="hammer-bros-canvas" width="1200" height="720"></canvas>
-            <div id="error-banner" class="error-banner" role="alert">
-                <strong>Could not load Hammer Bros WebAssembly module.</strong>
-                <span id="error-detail">
-                    Build with <code>./scripts/build-wasm.sh</code> and serve <code>web/</code> over HTTP.
-                </span>
+            <div class="canvas-wrap">
+                <canvas id="hammer-bros-canvas" width="1200" height="720"></canvas>
+                <div id="error-banner" class="error-banner" role="alert">
+                    <strong>Could not load Hammer Bros WebAssembly module.</strong>
+                    <span id="error-detail">
+                        Build with <code>./scripts/build-wasm.sh</code> and serve <code>web/</code> over HTTP.
+                    </span>
+                </div>
+            </div>
+
+            <div
+                id="touch-overlay"
+                class="touch-overlay"
+                aria-label="Touch controls for movement and hammer attack"
+            >
+                <div
+                    id="joystick-zone"
+                    class="joystick-zone"
+                    role="application"
+                    aria-label="Virtual movement thumbstick"
+                >
+                    <div class="joystick-base">
+                        <span class="joystick-tick tick-n" aria-hidden="true"></span>
+                        <span class="joystick-tick tick-s" aria-hidden="true"></span>
+                        <span class="joystick-tick tick-w" aria-hidden="true"></span>
+                        <span class="joystick-tick tick-e" aria-hidden="true"></span>
+                        <div id="joystick-knob" class="joystick-knob"></div>
+                    </div>
+                </div>
+
+                <button
+                    id="btn-attack"
+                    class="attack-btn"
+                    type="button"
+                    aria-label="Swing Hammer"
+                >
+                    <svg class="attack-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <rect x="4" y="4" width="16" height="7" rx="2" fill="currentColor" />
+                        <rect x="10.2" y="10.5" width="3.6" height="10" rx="1.2" fill="currentColor" />
+                    </svg>
+                    <span>SMASH</span>
+                </button>
             </div>
         </section>
 
@@ -268,20 +535,26 @@
     </main>
 
     <script type="module">
-        import { mountHammerBros } from "./embed.js";
+        import { detectMobileSurface, mountHammerBros } from "./embed.js";
 
         const params = new URLSearchParams(window.location.search);
         const isEmbedded = params.get("embed") === "1" || window.self !== window.top;
+        const shell = document.querySelector(".arcade-shell");
+
+        const notifyParentHeight = () => {
+            if (!isEmbedded || !shell || window.parent === window) return;
+            const height = Math.ceil(shell.getBoundingClientRect().height + 16);
+            if (height > 0) {
+                window.parent.postMessage({ type: "hammer-bros-resize", height }, "*");
+            }
+        };
+
+        if (detectMobileSurface("auto")) {
+            document.documentElement.classList.add("is-mobile");
+        }
+
         if (isEmbedded) {
             document.documentElement.classList.add("is-embed");
-            const shell = document.querySelector(".arcade-shell");
-            const notifyParentHeight = () => {
-                if (!shell || window.parent === window) return;
-                const height = Math.ceil(shell.getBoundingClientRect().height + 16);
-                if (height > 0) {
-                    window.parent.postMessage({ type: "hammer-bros-resize", height }, "*");
-                }
-            };
             if (typeof ResizeObserver === "function" && shell) {
                 const observer = new ResizeObserver(notifyParentHeight);
                 observer.observe(shell);
@@ -295,13 +568,68 @@
         const pauseBtn = document.getElementById("btn-pause");
         const modeBtn = document.getElementById("btn-mode");
         const sfxBtn = document.getElementById("btn-sfx");
+        const joystickZone = document.getElementById("joystick-zone");
+        const joystickKnob = document.getElementById("joystick-knob");
+        const attackBtn = document.getElementById("btn-attack");
         const errorBanner = document.getElementById("error-banner");
         const errorDetail = document.getElementById("error-detail");
 
         let controller = null;
+        let stickPointerId = null;
+        let attackPointerId = null;
+
+        function resetJoystickVisual() {
+            joystickZone.classList.remove("is-active");
+            joystickKnob.style.transform = "translate3d(0px, 0px, 0px)";
+            if (controller) {
+                controller.setVirtualStick(0, 0);
+            }
+        }
+
+        function releaseAttack() {
+            attackPointerId = null;
+            attackBtn.classList.remove("is-active");
+            if (controller) {
+                controller.setVirtualSwing(false);
+            }
+        }
+
+        function updateJoystickFromPointer(event) {
+            const rect = joystickZone.getBoundingClientRect();
+            const centerX = rect.left + rect.width * 0.5;
+            const centerY = rect.top + rect.height * 0.5;
+            const maxRadius = rect.width * 0.34;
+            const rawDx = event.clientX - centerX;
+            const rawDy = event.clientY - centerY;
+            const dist = Math.hypot(rawDx, rawDy);
+            const clampedDist = Math.min(dist, maxRadius);
+            const scale = dist > 0.001 ? clampedDist / dist : 0;
+            const knobX = rawDx * scale;
+            const knobY = rawDy * scale;
+
+            joystickKnob.style.transform = `translate3d(${knobX.toFixed(1)}px, ${knobY.toFixed(1)}px, 0px)`;
+
+            if (!controller) return;
+            const normX = maxRadius > 0 ? knobX / maxRadius : 0;
+            const normY = maxRadius > 0 ? knobY / maxRadius : 0;
+            const mag = Math.hypot(normX, normY);
+            const deadzone = 0.16;
+            if (mag < deadzone) {
+                controller.setVirtualStick(0, 0);
+            } else {
+                const rescaled = Math.min(1, (mag - deadzone) / (1 - deadzone));
+                controller.setVirtualStick((normX / mag) * rescaled, (normY / mag) * rescaled);
+            }
+        }
 
         function syncButtons(state) {
             if (!state) return;
+            const wasMobile = document.documentElement.classList.contains("is-mobile");
+            document.documentElement.classList.toggle("is-mobile", Boolean(state.mobileMode));
+            if (wasMobile !== Boolean(state.mobileMode)) {
+                window.requestAnimationFrame(notifyParentHeight);
+            }
+
             startBtn.textContent = state.phase === "title" ? "Start" : "Restart";
             pauseBtn.textContent = state.phase === "paused" ? "Resume" : "Pause";
             pauseBtn.disabled = state.phase !== "playing" && state.phase !== "paused";
@@ -313,14 +641,97 @@
             sfxBtn.classList.toggle("active-toggle", state.soundEnabled);
         }
 
+        function bindTouchControls() {
+            joystickZone.addEventListener("pointerdown", (event) => {
+                if (stickPointerId !== null) return;
+                event.preventDefault();
+                stickPointerId = event.pointerId;
+                if (typeof joystickZone.setPointerCapture === "function") {
+                    try {
+                        joystickZone.setPointerCapture(event.pointerId);
+                    } catch {
+                        // Ignore capture errors on synthetic events.
+                    }
+                }
+                joystickZone.classList.add("is-active");
+                updateJoystickFromPointer(event);
+            });
+
+            joystickZone.addEventListener("pointermove", (event) => {
+                if (event.pointerId !== stickPointerId) return;
+                event.preventDefault();
+                updateJoystickFromPointer(event);
+            });
+
+            const endStick = (event) => {
+                if (event.pointerId !== stickPointerId) return;
+                stickPointerId = null;
+                resetJoystickVisual();
+            };
+
+            joystickZone.addEventListener("pointerup", endStick);
+            joystickZone.addEventListener("pointercancel", endStick);
+            joystickZone.addEventListener("lostpointercapture", endStick);
+
+            attackBtn.addEventListener("pointerdown", (event) => {
+                if (attackPointerId !== null) return;
+                event.preventDefault();
+                attackPointerId = event.pointerId;
+                if (typeof attackBtn.setPointerCapture === "function") {
+                    try {
+                        attackBtn.setPointerCapture(event.pointerId);
+                    } catch {
+                        // Ignore capture errors on synthetic events.
+                    }
+                }
+                attackBtn.classList.add("is-active");
+                if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+                    navigator.vibrate(10);
+                }
+
+                if (!controller) return;
+                const current = controller.getState();
+                if (current && current.phase === "title") {
+                    controller.start();
+                } else {
+                    controller.setVirtualSwing(true);
+                }
+            });
+
+            const endAttack = (event) => {
+                if (event.pointerId !== attackPointerId) return;
+                releaseAttack();
+            };
+
+            attackBtn.addEventListener("pointerup", endAttack);
+            attackBtn.addEventListener("pointercancel", endAttack);
+            attackBtn.addEventListener("lostpointercapture", endAttack);
+
+            window.addEventListener("blur", () => {
+                stickPointerId = null;
+                resetJoystickVisual();
+                releaseAttack();
+            });
+            document.addEventListener("visibilitychange", () => {
+                if (document.hidden) {
+                    stickPointerId = null;
+                    resetJoystickVisual();
+                    releaseAttack();
+                }
+            });
+        }
+
         async function boot() {
             try {
                 controller = await mountHammerBros({
                     canvasId: "hammer-bros-canvas",
                     soundEnabled: true,
                     captureWindowKeys: true,
+                    surfaceMode: "auto",
                     onStateChange: syncButtons,
                 });
+
+                bindTouchControls();
 
                 startBtn.addEventListener("click", () => {
                     const current = controller.getState();
@@ -352,6 +763,8 @@
                         controller.destroy();
                     }
                 });
+
+                notifyParentHeight();
             } catch (error) {
                 errorBanner.classList.add("visible");
                 errorDetail.textContent =

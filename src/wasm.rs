@@ -25,6 +25,8 @@ pub struct WasmGame {
     ctx: CanvasRenderingContext2d,
     game: GameState,
     pressed_keys: HashSet<String>,
+    virtual_stick: Vec2,
+    virtual_swing: bool,
 }
 
 #[wasm_bindgen]
@@ -58,6 +60,8 @@ impl WasmGame {
             ctx,
             game,
             pressed_keys: HashSet::new(),
+            virtual_stick: Vec2::zero(),
+            virtual_swing: false,
         };
         instance.render();
         Ok(instance)
@@ -71,8 +75,28 @@ impl WasmGame {
         }
     }
 
+    pub fn set_virtual_stick(&mut self, x: f32, y: f32) {
+        let clamped_x: f32 = if x.is_finite() {
+            x.max(-1.0).min(1.0)
+        } else {
+            0.0
+        };
+        let clamped_y: f32 = if y.is_finite() {
+            y.max(-1.0).min(1.0)
+        } else {
+            0.0
+        };
+        self.virtual_stick = Vec2::new(clamped_x, clamped_y);
+    }
+
+    pub fn set_virtual_swing(&mut self, pressed: bool) {
+        self.virtual_swing = pressed;
+    }
+
     pub fn clear_keys(&mut self) {
         self.pressed_keys.clear();
+        self.virtual_stick = Vec2::zero();
+        self.virtual_swing = false;
     }
 
     pub fn step(&mut self, dt_seconds: f32) {
@@ -108,6 +132,15 @@ impl WasmGame {
 
     pub fn is_p2_ai(&self) -> bool {
         self.game.p2_ai_enabled
+    }
+
+    pub fn set_mobile_mode(&mut self, enabled: bool) {
+        self.game.set_mobile_mode(enabled);
+        self.render();
+    }
+
+    pub fn is_mobile_mode(&self) -> bool {
+        self.game.is_mobile_mode()
     }
 
     pub fn phase_name(&self) -> String {
@@ -154,22 +187,34 @@ impl WasmGame {
     }
 
     fn build_input_state(&self) -> InputState {
+        let analog_axis: Option<Vec2> = if self.virtual_stick.length_squared() > 0.0 {
+            Some(self.virtual_stick)
+        } else {
+            None
+        };
+
         let player1: PlayerInput = PlayerInput {
             up: self.is_pressed("KeyW"),
             down: self.is_pressed("KeyS"),
             left: self.is_pressed("KeyA"),
             right: self.is_pressed("KeyD"),
-            swing: self.is_pressed("Space") || self.is_pressed("KeyF"),
+            swing: self.is_pressed("Space") || self.is_pressed("KeyF") || self.virtual_swing,
+            analog_axis,
         };
 
-        let player2: PlayerInput = PlayerInput {
-            up: self.is_pressed("ArrowUp"),
-            down: self.is_pressed("ArrowDown"),
-            left: self.is_pressed("ArrowLeft"),
-            right: self.is_pressed("ArrowRight"),
-            swing: self.is_pressed("Enter")
-                || self.is_pressed("ShiftRight")
-                || self.is_pressed("Slash"),
+        let player2: PlayerInput = if self.game.mobile_mode {
+            PlayerInput::default()
+        } else {
+            PlayerInput {
+                up: self.is_pressed("ArrowUp"),
+                down: self.is_pressed("ArrowDown"),
+                left: self.is_pressed("ArrowLeft"),
+                right: self.is_pressed("ArrowRight"),
+                swing: self.is_pressed("Enter")
+                    || self.is_pressed("ShiftRight")
+                    || self.is_pressed("Slash"),
+                analog_axis: None,
+            }
         };
 
         InputState {
@@ -177,7 +222,7 @@ impl WasmGame {
             player2,
             start: self.is_pressed("Space") || self.is_pressed("Enter"),
             restart: self.is_pressed("KeyR"),
-            toggle_ai: self.is_pressed("KeyB"),
+            toggle_ai: !self.game.mobile_mode && self.is_pressed("KeyB"),
             pause: self.is_pressed("KeyP") || self.is_pressed("Escape"),
         }
     }
@@ -965,6 +1010,7 @@ impl WasmGame {
     }
 
     fn draw_overlay(&self, width: f64, height: f64) {
+        let is_mobile: bool = self.game.mobile_mode;
         let (title, subtitle, detail, hint, accent, dim_alpha, box_h): (
             String,
             String,
@@ -976,22 +1022,36 @@ impl WasmGame {
         ) = match self.game.phase {
             GamePhase::Playing => return,
             GamePhase::Title => {
-                let mode_text: &str = if self.game.p2_ai_enabled {
-                    "Mode: 1P + Bot Bro  (press B or touch Arrow keys for 2P Local)"
+                if is_mobile {
+                    (
+                        String::from("HAMMER BROS"),
+                        String::from("1P + Bot Bro Dungeon Wave Survival"),
+                        String::from(
+                            "Drag left thumbstick to move   •   Tap SMASH to swing   •   Revive Bot Bro!",
+                        ),
+                        String::from("TAP START OR SMASH TO PLAY"),
+                        GOLD,
+                        0.66,
+                        270.0,
+                    )
                 } else {
-                    "Mode: 2P Local Co-op  (press B for 1P + Bot Bro)"
-                };
-                (
-                    String::from("HAMMER BROS"),
-                    String::from("2-Player Dungeon Wave Survival"),
-                    String::from(
-                        "Bro 1: WASD + Space/F   •   Bro 2: Arrows + Enter/RShift   •   Revive downed buddy!",
-                    ),
-                    format!("{}   •   PRESS SPACE OR ENTER TO START", mode_text),
-                    GOLD,
-                    0.66,
-                    290.0,
-                )
+                    let mode_text: &str = if self.game.p2_ai_enabled {
+                        "Mode: 1P + Bot Bro  (press B or touch Arrow keys for 2P Local)"
+                    } else {
+                        "Mode: 2P Local Co-op  (press B for 1P + Bot Bro)"
+                    };
+                    (
+                        String::from("HAMMER BROS"),
+                        String::from("2-Player Dungeon Wave Survival"),
+                        String::from(
+                            "Bro 1: WASD + Space/F   •   Bro 2: Arrows + Enter/RShift   •   Revive downed buddy!",
+                        ),
+                        format!("{}   •   PRESS SPACE OR ENTER TO START", mode_text),
+                        GOLD,
+                        0.66,
+                        290.0,
+                    )
+                }
             }
             GamePhase::WaveBanner => (
                 format!("WAVE {} OF {}", self.game.wave, TOTAL_WAVES),
@@ -1005,8 +1065,16 @@ impl WasmGame {
             GamePhase::Paused => (
                 String::from("PAUSED"),
                 String::from("Take five, Hammer Bros"),
-                String::from("P / ESC: Resume   •   R: Restart   •   B: Toggle Bot Bro"),
-                String::from("PRESS P OR ESC TO CONTINUE"),
+                if is_mobile {
+                    String::from("1P + Bot Bro Mode Active")
+                } else {
+                    String::from("P / ESC: Resume   •   R: Restart   •   B: Toggle Bot Bro")
+                },
+                if is_mobile {
+                    String::from("TAP RESUME OR RESTART ABOVE")
+                } else {
+                    String::from("PRESS P OR ESC TO CONTINUE")
+                },
                 TURQUOISE,
                 0.62,
                 220.0,
@@ -1015,10 +1083,16 @@ impl WasmGame {
                 String::from("VICTORY!"),
                 format!("Team Score: {}", self.game.team_score()),
                 format!(
-                    "Bro 1 (Turquoise): {}   •   Bro 2 (Orange): {}",
-                    self.game.players[0].score, self.game.players[1].score
+                    "Bro 1 (Turquoise): {}   •   {} (Orange): {}",
+                    self.game.players[0].score,
+                    if is_mobile { "Bot Bro" } else { "Bro 2" },
+                    self.game.players[1].score
                 ),
-                String::from("PRESS R TO PLAY AGAIN"),
+                if is_mobile {
+                    String::from("TAP RESTART ABOVE TO PLAY AGAIN")
+                } else {
+                    String::from("PRESS R TO PLAY AGAIN")
+                },
                 GOLD,
                 0.70,
                 260.0,
@@ -1031,10 +1105,16 @@ impl WasmGame {
                     self.game.team_score()
                 ),
                 format!(
-                    "Bro 1 (Turquoise): {}   •   Bro 2 (Orange): {}",
-                    self.game.players[0].score, self.game.players[1].score
+                    "Bro 1 (Turquoise): {}   •   {} (Orange): {}",
+                    self.game.players[0].score,
+                    if is_mobile { "Bot Bro" } else { "Bro 2" },
+                    self.game.players[1].score
                 ),
-                String::from("PRESS R TO RETRY"),
+                if is_mobile {
+                    String::from("TAP RESTART ABOVE TO RETRY")
+                } else {
+                    String::from("PRESS R TO RETRY")
+                },
                 CRIMSON,
                 0.72,
                 260.0,
